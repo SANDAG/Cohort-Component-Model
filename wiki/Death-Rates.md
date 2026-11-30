@@ -30,7 +30,11 @@ For ages under 85, mortality rates are calculated using CDC WONDER mortality dat
 
 For ages 85 and older, the United Nations Department of Economic and Social Affairs (UN DESA) Life Table Survivors dataset is used instead. Because this dataset is stratified only by age and sex, a scaling factor is applied to estimate age-, sex-, and race/ethnicity-specific mortality rates. A scaling factor is then derived by comparing implied mortality rates for ages 85 and older from CDC WONDER and solving for the value that aligns the UN DESA implied rate with CDC WONDER. UN DESA data is limited up to 2023 and subsequent launch years will use 2023 data. 
 
-In the resulting product between CDC WONDER and UN DESA, mortality rates are then smoothed within each year across ages to reduce volatility, especially those with low populations, while preserving the characteristic structure of the mortality curve (elevated infant mortality, declining young mortality, a rise starting in adolescence, and continued increase into older ages).
+Combined CDC WONDER and UN DESA rates are then smoothed across ages within each year, independently for each sex and race/ethnicity group, using a smoothing function which further reduces noise while preserving the characteristic structure of the mortality curve. We use a quadratic spline of 2 (k=2) and s=5 as inputs to our SciPy smoothing function which operates following:
+
+$$ \sum_i |D_i|^2 \to \min \quad \text{subject to} \quad \sum_{j=1}^{m} \left(w_j \left(g(x_j) - y_j\right)\right)^2 \leq s $$
+
+More information can be found at [SciPy](https://docs.scipy.org/doc/scipy/reference/generated/scipy.interpolate.make_splrep.html) and in [python/input_modules/death_rates.py](../python/input_modules/death_rates.py) under `_smooth_rates`. 
 
 Post-launch year, asserted mortality rates are used if provided.
 
