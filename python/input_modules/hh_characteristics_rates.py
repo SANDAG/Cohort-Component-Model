@@ -64,9 +64,9 @@ def run_hh_characteristics_rates(
 
         return hh_characteristics_rates_outputs
     else:
-        raise ValueError(
-            "Household characteristics rates can only be run for the launch year."
-        )
+        # Post-launch year, households by size rates are adjusted
+        # Such that the household population lies within implied min/max
+        return _adjust_hh_size_rates(population=population, rates=rates)
 
 
 def _get_hh_characteristics_rates_inputs(year: int) -> dict[str, pd.DataFrame]:
@@ -328,3 +328,129 @@ def _validate_hh_characteristics_rates_outputs(
         negative={},
         null={},
     )
+
+
+def _adjust_hh_size_rates(
+    population: pd.DataFrame, rates: dict[str, pd.DataFrame]
+) -> pd.DataFrame:
+    """Adjust household size rates to match actual household population.
+
+    Adjusts the household size rates to ensure that the implied household
+    population matches the actual household population. This is done by
+    iteratively adjusting the rates using exponential tilting based on
+    the difference between the actual and implied household populations.
+
+    The implied household population is calculated based on the household size
+    rates for each household size, weighted by the household size where the
+    7+ category is assumed to have an average household size of 7.5. See
+    GitHub for more details:
+        https://github.com/SANDAG/Estimates-Program/issues/112
+    """
+    # Get the household size rates from the input rates dictionary
+    hh_size_rates = rates["hh_characteristics"][
+        [
+            "age",
+            "sex",
+            "ethnicity",
+            "rate_hh_size1",
+            "rate_hh_size2",
+            "rate_hh_size3",
+            "rate_hh_size4",
+            "rate_hh_size5",
+            "rate_hh_size6",
+            "rate_hh_size7",
+        ]
+    ]
+
+    # Apply household characteristics rates to the increment population
+    # And calculate implied min/max household population
+    hh_size = (
+        population.merge(rates["formation_gq_hh"], on=["age", "sex", "ethnicity"])
+        .merge(hh_size_rates, on=["age", "sex", "ethnicity"])
+        .assign(
+            gq_other=lambda x: x["rate_gq_other"]
+            * (x["pop"] - x["gq_college"] - x["gq_mil"] - x["gq_prison"]),
+            hhp=lambda x: x["pop"]
+            - x["gq_college"]
+            - x["gq_mil"]
+            - x["gq_prison"]
+            - x["gq_other"],
+            hh=lambda x: x["hhp"] * x["rate_hh"],
+            hh_size1=lambda x: x["hh"] * x["rate_hh_size1"],
+            hh_size2=lambda x: x["hh"] * x["rate_hh_size2"],
+            hh_size3=lambda x: x["hh"] * x["rate_hh_size3"],
+            hh_size4=lambda x: x["hh"] * x["rate_hh_size4"],
+            hh_size5=lambda x: x["hh"] * x["rate_hh_size5"],
+            hh_size6=lambda x: x["hh"] * x["rate_hh_size6"],
+            hh_size7=lambda x: x["hh"] * x["rate_hh_size7"],
+            implied_hhp=lambda x: x["hh_size1"]
+            + x["hh_size2"] * 2
+            + x["hh_size3"] * 3
+            + x["hh_size4"] * 4
+            + x["hh_size5"] * 5
+            + x["hh_size6"] * 6
+            + x["hh_size7"] * 7.5,
+        )
+        .sort_values(by=["age", "sex", "ethnicity"])
+    )
+
+    # Compute difference between actual and implied household populations
+    diff_hhp = hh_size["hhp"].sum() - hh_size["implied_hhp"].sum()
+
+    # If minimal difference do not adjust
+    if np.isclose(diff_hhp, 0):
+        return rates
+    # Otherwise, we match actual and implied by adjusting rates
+    else:
+        logger.info("Adjusting household size rates.")
+        size_cols = [f"rate_hh_size{i}" for i in range(1, 8)]
+        sizes = np.array([1, 2, 3, 4, 5, 6, 7.5], dtype=float)
+        base = hh_size[size_cols].to_numpy(dtype=float)
+        households = hh_size["hh"].to_numpy(dtype=float)
+        target_hhp = float(hh_size["hhp"].sum())
+
+        def _tilt_rates(theta: float) -> tuple[float, np.ndarray]:
+            """Exponentially tilt household size rates by theta."""
+            # Positive theta shifts rates toward larger household sizes
+            # Negative theta shifts rates toward smaller household sizes
+            weights = base * np.exp(theta * (sizes - 1))
+
+            # Renormalize rates to sum to 1 for each row
+            row_sums = weights.sum(axis=1, keepdims=True)
+            row_sums[row_sums == 0] = 1  # Prevent division by zero
+            adjusted = weights / row_sums
+
+            # Calculate implied household population based on adjusted rates
+            implied_hhp = float((households[:, None] * adjusted * sizes).sum())
+            return implied_hhp, adjusted
+
+        # Set up search interval for theta to adjust household size rates
+        low, high = -100, 100  # Search interval for theta
+        low_hhp, _ = _tilt_rates(low)
+        high_hhp, _ = _tilt_rates(high)
+
+        if not low_hhp <= target_hhp <= high_hhp:
+            raise ValueError("Adjust theta search interval")
+
+        while not np.isclose(diff_hhp, 0):
+            theta = (low + high) / 2
+            implied_hhp, adjusted = _tilt_rates(theta)
+            diff_hhp = implied_hhp - target_hhp
+
+            if diff_hhp > 0:
+                high = theta
+            else:
+                low = theta
+
+        # Return the adjusted household size rates after validating
+        rates["hh_characteristics"][size_cols] = adjusted
+
+        tests.validate_data(
+            table_name="Output Household Characteristics Rates",
+            data=rates["hh_characteristics"],
+            row_count={"key_columns": {"age", "sex", "ethnicity"}},
+            negative={},
+            null={},
+        )
+
+        return rates["hh_characteristics"]
