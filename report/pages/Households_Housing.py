@@ -179,8 +179,36 @@ with tab2:
             ]
         )
 
+        # Calculate total housing units by structure type
+        housing_units_total = (
+            households_structure[households_structure["Year"] == structure_year]
+            .assign(Metric="Total - Housing Units")
+            .rename(columns={"Structure Type": "Category", "Housing Units": "Value"})[
+                ["Metric", "Category", "Value"]
+            ]
+        )
+
+        # Calculate total housing units across all structure types
+        housing_units_gross = pd.DataFrame(
+            [
+                {
+                    "Metric": "Sum of Housing Units",
+                    "Category": "Total Housing Units",
+                    "Value": households_structure.loc[
+                        households_structure["Year"] == structure_year, "Housing Units"
+                    ].sum(),
+                }
+            ]
+        )
+
+        # Combine the overall total, structure-type totals, and percentages
+        housing_units_table = pd.concat(
+            [housing_units_gross, housing_units_total, housing_units_pct],
+            ignore_index=True,
+        )
+
         st.dataframe(
-            housing_units_pct,
+            housing_units_table,
             hide_index=True,
             column_order=["Metric", "Category", "Value"],
             column_config={"Value": st.column_config.NumberColumn(format="localized")},
