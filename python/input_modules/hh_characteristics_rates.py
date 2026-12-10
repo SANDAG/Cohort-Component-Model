@@ -159,7 +159,8 @@ def _create_hh_characteristics_rates_outputs(
             rates["formation_gq_hh"], on=["age", "sex", "ethnicity"]
         )
         # The Household Formation rates for launch year guarantee integer household counts
-        .assign(hh=lambda x: (x["hhp"] * x["rate_hh"]).astype(int))
+        # But we still need to round due to floating point issues before setting to integer
+        .assign(hh=lambda x: (x["hhp"] * x["rate_hh"]).round().astype(int))
     )
 
     # Distribute Household Characteristics rates to single year of age

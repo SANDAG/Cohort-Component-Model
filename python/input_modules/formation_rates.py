@@ -37,17 +37,16 @@ def run_formation_rates(year: int, population: pd.DataFrame) -> pd.DataFrame:
     Estimates Program for the launch year.
 
     Functionality is split apart for code encapsulation:
-        _get_formation_inputs - Get Group Quarters formation rates by age
-            group, sex, and ethnicity directly from SANDAG's Estimates Program,
-            household formation rates by age group, sex, and ethnicity from the
-            ACS 5-year PUMS, and the total households control from SANDAG's
-            Estimates Program
+        _get_formation_inputs - Get household formation rates by age group,
+            sex, and ethnicity from the ACS 5-year PUMS, and the total
+            households control from SANDAG's Estimates Program
         _validate_formation_inputs - Validate inputs from the above function
-        _create_formation_outputs - Distribute Group Quarters formation rates
-            and household formation rates to single years of age within each
-            age group and control such that the resulting rates, when applied
-            to the launch year population, yield Group Quarters population and
-            total household values identical to SANDAG's Estimates Program
+        _create_formation_outputs - Calculate Group Quarters formation rates
+            directly from the launch year population. Distribute household
+            formation rates to single years of age within each age group and
+            control such that the resulting rates, when applied to the launch
+            year population, yield total household values identical to SANDAG's
+            Estimates Program
         _validate_formation_outputs - Validate the output from the above function
     """
     if year == utils.LAUNCH_YEAR:
@@ -67,18 +66,6 @@ def run_formation_rates(year: int, population: pd.DataFrame) -> pd.DataFrame:
 def _get_formation_inputs(year: int) -> dict[str, pd.DataFrame]:
     """Load input datasets for formation rate generation."""
     with utils.ESTIMATES_ENGINE.connect() as connection:
-        with open(
-            utils.SQL_FOLDER / "formation_rates" / "get_gq_formation_rates.sql", "r"
-        ) as file:
-            gq_formation_rates = pd.read_sql_query(
-                sql=sql.text(file.read()),
-                con=connection,
-                params={
-                    "run_id": utils.ESTIMATES_RUN_ID,
-                    "year": year,
-                },  # type: ignore
-            )
-
         with open(
             utils.SQL_FOLDER / "formation_rates" / "get_hh_formation_rates.sql", "r"
         ) as file:
@@ -104,7 +91,6 @@ def _get_formation_inputs(year: int) -> dict[str, pd.DataFrame]:
             )
 
     return {
-        "gq_formation_rates": gq_formation_rates,
         "hh_formation_rates": hh_formation_rates,
         "total_hh": total_hh,
     }
@@ -112,15 +98,6 @@ def _get_formation_inputs(year: int) -> dict[str, pd.DataFrame]:
 
 def _validate_formation_inputs(formation_inputs: dict[str, pd.DataFrame]) -> None:
     """Validate the input datasets for formation rate generation."""
-    # Validate the GQ formation rates
-    tests.validate_data(
-        table_name="Input Group Quarters Formation Rates",
-        data=formation_inputs["gq_formation_rates"],
-        row_count={"key_columns": {"age_group", "sex", "ethnicity"}},
-        negative={},
-        null={},
-    )
-
     # Validate the HH formation rates
     tests.validate_data(
         table_name="Input Household Formation Rates",
@@ -144,9 +121,21 @@ def _create_formation_outputs(
     population: pd.DataFrame,
 ) -> pd.DataFrame:
     """Create the formation rates output DataFrame."""
-    gq_formation_rates = formation_inputs["gq_formation_rates"]
     hh_formation_rates = formation_inputs["hh_formation_rates"]
     total_hh = formation_inputs["total_hh"]
+
+    # Calculate Group Quarters Other rates directly from the population
+    gq_rates = population.assign(
+        # Get the eligible population for group quarters other calculation
+        eligible_pop=lambda df: df["pop"]
+        - df["gq_college"]
+        - df["gq_mil"]
+        - df["gq_prison"],
+        # Calculate group quarters other rates
+        rate_gq_other=lambda df: df["gq_other"] / df["eligible_pop"].replace({0: 1}),
+    )
+
+    gq_rates = gq_rates[["age", "sex", "ethnicity", "rate_gq_other"]]
 
     # Create a single year of age mapping from age groups
     sya_map = pd.DataFrame(
@@ -156,26 +145,6 @@ def _create_formation_outputs(
             for age in range(bounds["min"], bounds["max"] + 1)
         )
     )
-
-    # Distribute Group Quarters rates to single year of age
-    # And assign to the population DataFrame by age, sex, and race/ethnicity
-    # Adjust rates such that when applied they equal the group quarters counts
-    gq_rates = (
-        # Merge the population DataFrame with the group quarters formation rates
-        # Expanded to single year of age uniformly within each age group
-        population.merge(
-            gq_formation_rates.merge(sya_map, on="age_group"),
-            on=["age", "sex", "ethnicity"],
-        ).assign(
-            # First calculate the implied group quarters using the rates
-            implied_gq_other=lambda df: df["rate_gq_other"]
-            * (df["pop"] - df["gq_college"] - df["gq_mil"] - df["gq_prison"]),
-            # Then adjust the rates to match the actual group quarters
-            rate_gq_other=lambda df: df["gq_other"]
-            / df["implied_gq_other"].replace(0, 1)
-            * df["rate_gq_other"],
-        )
-    )[["age", "sex", "ethnicity", "rate_gq_other"]]
 
     # Distribute household formation rates to single year of age
     # And scale rates to match total households from SANDAG's Estimates Program
@@ -187,8 +156,7 @@ def _create_formation_outputs(
             on=["age", "sex", "ethnicity"],
         ).assign(
             # First calculate the implied households using the rates
-            # Only apply to the household population
-            implied_hh=lambda df: (df["rate_hh"] * df["hhp"])
+            implied_hh=lambda df: (df["rate_hh"] * df["hhp"]),
         )
     )
 
