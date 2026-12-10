@@ -9,4 +9,18 @@ pg = st.navigation(
         st.Page("pages/Rates.py", title="Rates"),
     ]
 )
+
+# Widen the sidebar so longer nav labels aren't truncated
+st.markdown(
+    """
+    <style>
+        [data-testid="stSidebar"] {
+            min-width: 250px;
+            max-width: 250px;
+        }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
 pg.run()
