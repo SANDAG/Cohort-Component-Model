@@ -360,7 +360,7 @@ def _adjust_hh_size_rates(
             "rate_hh_size6",
             "rate_hh_size7",
         ]
-    ]
+    ].sort_values(by=["age", "sex", "ethnicity"])
 
     # Apply household characteristics rates to the increment population
     # And calculate implied min/max household population
@@ -443,7 +443,28 @@ def _adjust_hh_size_rates(
                 low = theta
 
         # Return the adjusted household size rates after validating
-        rates["hh_characteristics"][size_cols] = adjusted
+        hh_size_rates[size_cols] = adjusted
+
+        rates["hh_characteristics"] = (
+            rates["hh_characteristics"]
+            .merge(
+                right=hh_size_rates,
+                on=["age", "sex", "ethnicity"],
+                how="left",
+                suffixes=("_old", ""),
+            )
+            .drop(
+                columns=[
+                    "rate_hh_size1_old",
+                    "rate_hh_size2_old",
+                    "rate_hh_size3_old",
+                    "rate_hh_size4_old",
+                    "rate_hh_size5_old",
+                    "rate_hh_size6_old",
+                    "rate_hh_size7_old",
+                ]
+            )
+        )
 
         tests.validate_data(
             table_name="Output Household Characteristics Rates",
