@@ -68,6 +68,8 @@ for increment in range(utils.LAUNCH_YEAR, utils.HORIZON_YEAR + 1):  # type: igno
     else:
         logger.info("Calculating rates for increment year")
 
+        # Post-launch year, user can assert rates for components of change
+        # If a rate is not asserted, it will retain the previous value
         if utils.FERTILITY_RATES is not None:
             rates["births"] = birth_rates.run_fertility_rates(year=increment)
         if utils.MIGRATION_CONTROLS is not None:
@@ -78,6 +80,16 @@ for increment in range(utils.LAUNCH_YEAR, utils.HORIZON_YEAR + 1):  # type: igno
             rates["deaths"] = death_rates.run_mortality_rates(
                 year=increment, population=population
             )
+        # Post-launch year, household characteristics rates
+        # Specifically households by size, are adjusted to reflect changes
+        # In the household population
+        rates["hh_characteristics"] = (
+            hh_characteristics_rates.run_hh_characteristics_rates(
+                year=increment,
+                population=population,
+                rates=rates,
+            )
+        )
 
     # Calculate population for the increment ----
     logger.info("Calculating population, households, and household characteristics")
