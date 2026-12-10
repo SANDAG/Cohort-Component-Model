@@ -7,7 +7,7 @@ import plotly.express as px
 
 # Rates
 # Sub-tabs for fertility, mortality, and migration rates
-tab1, tab2, tab3, tab4 = st.tabs(["Fertility", "Mortality", "Migration", "Housing"])
+tab1, tab2, tab3 = st.tabs(["Fertility", "Mortality", "Migration"])
 
 # Fertility Rates
 with tab1:
@@ -318,72 +318,5 @@ with tab3:
                 "In-Migrants",
                 "Out-Migrants",
             ]
-        },
-    )
-
-with tab4:
-
-    # Load housing data
-    vacancy = st.session_state.housing_data.rename(
-        columns={
-            "year": "Year",
-            "structure_type": "Structure Type",
-            "hs": "Housing Units",
-            "hh": "Households",
-        }
-    )
-
-    # Calculate vacancy rate
-    vacancy = vacancy.assign(
-        Vacancy_Rate=lambda x: (x["Housing Units"] - x["Households"])
-        / x["Housing Units"]
-    )
-
-    # Show vacancy rates visualization
-    fig = px.line(
-        vacancy,
-        x="Year",
-        y="Vacancy_Rate",
-        color="Structure Type",
-        title="San Diego Region: Vacancy Rates by Structure Type",
-        labels={"Vacancy_Rate": "", "Structure Type": ""},
-        line_shape="spline",
-    ).update_layout(legend=dict(orientation="h", y=1.15))
-
-    st.plotly_chart(fig)
-
-    # Combine all structure types per year then calculate gross vacancy rate
-    gross_vacancy = (
-        vacancy.groupby("Year", as_index=False)[["Housing Units", "Households"]]
-        .sum()
-        .assign(
-            Gross_Vacancy_Rate=lambda x: (x["Housing Units"] - x["Households"])
-            / x["Housing Units"]
-        )
-    )
-
-    # Create year slider to filter dataset
-    year = st.slider(
-        label="**Forecast Year:**",
-        min_value=gross_vacancy["Year"].min(),
-        max_value=gross_vacancy["Year"].max(),
-        key="year",
-    )
-
-    # Show gross vacancy rate in a table
-    st.dataframe(
-        gross_vacancy[gross_vacancy["Year"] == year],
-        hide_index=True,
-        column_order=[
-            "Housing Units",
-            "Households",
-            "Gross_Vacancy_Rate",
-        ],
-        column_config={
-            "Housing Units": st.column_config.NumberColumn(format="localized"),
-            "Households": st.column_config.NumberColumn(format="localized"),
-            "Gross_Vacancy_Rate": st.column_config.NumberColumn(
-                "Gross Vacancy Rate", format="percent"
-            ),
         },
     )
