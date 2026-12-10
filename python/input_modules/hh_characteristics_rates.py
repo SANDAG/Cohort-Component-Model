@@ -399,7 +399,7 @@ def _adjust_hh_size_rates(
 
     # If minimal difference do not adjust
     if np.isclose(diff_hhp, 0):
-        return rates
+        return rates["hh_characteristics"]
     # Otherwise, we match actual and implied by adjusting rates
     else:
         logger.info("Adjusting household size rates.")
