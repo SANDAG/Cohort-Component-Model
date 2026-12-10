@@ -114,6 +114,7 @@ def get_data(data_selector: str, run_id: int | None = None) -> dict:
     datasets = {
         "population": {"fp": "output/population.csv", "qry": "report/population.sql"},
         "components": {"fp": "output/components.csv", "qry": "report/components.sql"},
+        "housing": {"fp": "output/housing.csv", "qry": "report/housing.sql"},
         "rates": {"fp": "output/rates.csv", "qry": "report/rates.sql"},
     }
 
