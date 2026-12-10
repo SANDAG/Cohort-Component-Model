@@ -148,9 +148,22 @@ with tab2:
 
     with sub_tab1:
 
-        # Show housing units visualization
+        # Combine housing units by structure type with the overall total for charting
+        housing_units_with_total = pd.concat(
+            [
+                households_structure[["Year", "Structure Type", "Housing Units"]],
+                households_structure.groupby("Year", as_index=False)["Housing Units"]
+                .sum()
+                .assign(**{"Structure Type": "Total Housing Units"}),
+            ],
+            ignore_index=True,
+        )
+
+        # Show housing units visualization, excluding Mobile Home
         fig = px.line(
-            households_structure,
+            housing_units_with_total[
+                housing_units_with_total["Structure Type"] != "Mobile Home"
+            ],
             x="Year",
             y="Housing Units",
             color="Structure Type",
@@ -189,16 +202,13 @@ with tab2:
         )
 
         # Calculate total housing units across all structure types
-        housing_units_gross = pd.DataFrame(
-            [
-                {
-                    "Metric": "Sum of Housing Units",
-                    "Category": "Total Housing Units",
-                    "Value": households_structure.loc[
-                        households_structure["Year"] == structure_year, "Housing Units"
-                    ].sum(),
-                }
+        housing_units_gross = (
+            housing_units_with_total[
+                (housing_units_with_total["Year"] == structure_year)
+                & (housing_units_with_total["Structure Type"] == "Total Housing Units")
             ]
+            .assign(Metric="Sum of Housing Units", Category="Total Housing Units")
+            .rename(columns={"Housing Units": "Value"})[["Metric", "Category", "Value"]]
         )
 
         # Combine the overall total, structure-type totals, and percentages
