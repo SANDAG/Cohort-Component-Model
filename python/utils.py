@@ -83,6 +83,17 @@ ESTIMATES_ENGINE = sql.create_engine(
     fast_executemany=True,
 )
 
+GIS_ENGINE = sql.create_engine(
+    "mssql+pyodbc://@"
+    + _secrets["sql"]["gis"]["server"]
+    + "/"
+    + _secrets["sql"]["gis"]["database"]
+    + "?trusted_connection=yes"
+    + "&driver=ODBC Driver 18 for SQL Server"
+    + "&TrustServerCertificate=yes",
+    fast_executemany=True,
+)
+
 #########################
 # RUNTIME CONFIGURATION #
 #########################
