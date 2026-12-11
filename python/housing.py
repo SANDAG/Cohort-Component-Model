@@ -229,7 +229,7 @@ def _create_housing_outputs(
         ].sum()
         hs_mh = housing_mh["hs"].sum()
 
-        if hs_mh_futuredev > (hs_mh - hs_mh_prior):
+        if hs_mh_futuredev > 0 and hs_mh_futuredev > (hs_mh - hs_mh_prior):
             raise ValueError(
                 "FUTUREDEV asserts more Mobile Home units than the calculated change allows."
             )
