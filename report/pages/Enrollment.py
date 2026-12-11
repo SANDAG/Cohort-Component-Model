@@ -20,7 +20,7 @@ with tab1:
             "rate_enrollment": "Rate",
             "enrollment": "Count",
         }
-    )
+    ).sort_values(by=["Year", "Enrollment Category", "Age"])
 
     # Create year slider to filter dataset
     year = st.slider(
