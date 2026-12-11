@@ -105,6 +105,7 @@ class InputParser:
                     "1.0.0-dev",
                     "1.1.0",
                     "1.1.0-dev",
+                    "1.2.0",
                 ],
             },
             "comments": {"type": "string"},
