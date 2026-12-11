@@ -36,7 +36,7 @@ with tab1:
         x="Age",
         y="Rate",
         color="Enrollment Category",
-        range_x=[enrollment["Age"].min(), 60],
+        range_x=[enrollment["Age"].min(), 50],
         category_orders={"Enrollment Category": ENROLLMENT_CATEGORY_ORDER},
         title="San Diego Region: Enrollment Rates by Age",
         labels={"Age": "", "Rate": ""},
@@ -63,7 +63,7 @@ with tab2:
             enrollment[enrollment["Year"] == year],
             x="Age",
             y="Count",
-            range_x=[enrollment["Age"].min(), 60],
+            range_x=[enrollment["Age"].min(), 50],
             color="Enrollment Category",
             category_orders={"Enrollment Category": ENROLLMENT_CATEGORY_ORDER},
             title="San Diego Region: Enrollment Counts by Age",
@@ -75,7 +75,7 @@ with tab2:
     with sub_tab2:
 
         enrollment_grouped = (
-            enrollment[enrollment["Age"] <= 60]
+            enrollment[enrollment["Age"] <= 50]
             .groupby(["Enrollment Category", "Year"], as_index=False)
             .sum()
         )
