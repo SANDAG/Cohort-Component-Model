@@ -2,6 +2,7 @@ import sklearn
 
 import numpy as np
 import pandas as pd
+import plotly.express as px
 import sqlalchemy as sql
 
 import python.utils as utils
@@ -338,6 +339,53 @@ def get_historical_mortality(years: list[int]) -> pd.DataFrame:
         ignore_index=True,
     )
     return historical_mortality
+
+
+def life_expectancy_chart(df: pd.DataFrame, sex: str):
+    """Plot life expectancy at birth over time by race/ethnicity for one sex."""
+    lfe = (
+        df[df["sex"] == sex]
+        .sort_values("age")
+        .groupby(["year", "ethnicity"])["rate_death"]
+        .apply(lambda x: report_utils.life_expectancy(q_x=x.tolist(), age=0))
+        .reset_index(name="life_expectancy")
+    )
+
+    fig = (
+        px.line(
+            lfe,
+            x="year",
+            y="life_expectancy",
+            range_y=[
+                lfe["life_expectancy"].min() - 4,
+                lfe["life_expectancy"].max() + 4,
+            ],
+            color="ethnicity",
+            title=f"San Diego Region: {sex} Life Expectancy at Birth",
+            labels={
+                "ethnicity": "",
+                "year": "Year",
+                "life_expectancy": "Life Expectancy",
+            },
+        )
+        .update_layout(
+            title=dict(y=0.99, yanchor="top", yref="container"),
+            legend=dict(
+                orientation="h",
+                yref="container",
+                y=0.97,
+                yanchor="top",
+                xanchor="center",
+                x=0.5,
+            ),
+        )
+        .update_xaxes(
+            range=[lfe["year"].min() - 0.5, lfe["year"].max() + 0.5],
+            dtick=1,
+            tickangle=-90,
+        )
+    )
+    return fig
 
 
 def life_expectancy_table(df: pd.DataFrame, sex: str, years: list[int]) -> pd.DataFrame:
