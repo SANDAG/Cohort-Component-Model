@@ -102,12 +102,17 @@ Under the `sql: ccm` section, the `<SqlInstanceName>` and `<SqlDatabaseName>` id
 
 Under the `sql: estimates` section, the `<SqlInstanceName>` and `<SqlDatabaseName>` identify the production SQL instance/server and production [SANDAG Estimate's Program](https://github.com/SANDAG/Estimates-Program) database.
 
+Under the `sql: gis` section, the `<SqlInstanceName>` and `<SqlDatabaseName>` identify the production SQL instance/server and production forecast database managed jointly by SANDAG's GIS team and Estimates & Forecasts.
+
 ```yaml
 sql:
   ccm:
     server: "<SqlInstanceName>"
     database: "<SqlDatabaseName>"
   estimates:
+    server: "<SqlInstanceName>"
+    database: "<SqlDatabaseName>"
+  gis:
     server: "<SqlInstanceName>"
     database: "<SqlDatabaseName>"
 ```

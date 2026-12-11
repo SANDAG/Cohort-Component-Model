@@ -55,7 +55,7 @@ def run_housing(
         housing_inputs = _get_housing_inputs(year)
     else:
         logger.info("Calculating housing for post-launch year")
-        housing_inputs = _get_housing_inputs(utils.LAUNCH_YEAR)
+        housing_inputs = _get_housing_inputs(year)
     _validate_housing_inputs(housing_inputs)
 
     housing_outputs = _create_housing_outputs(
@@ -69,45 +69,68 @@ def run_housing(
     return housing_outputs
 
 
-# Decorator to cache the results of the function to improve performance
-# As it is called repeatedly for post-launch years if no controls are given
-@lru_cache(maxsize=1)
-def _get_housing_inputs(year: int) -> pd.DataFrame:
+def _get_housing_inputs(year: int) -> dict[str, pd.DataFrame]:
     """Load input datasets for households and housing units by structure type."""
     with utils.ESTIMATES_ENGINE.connect() as connection:
         with open(utils.SQL_FOLDER / "housing" / "get_housing.sql") as file:
-            return pd.read_sql_query(
+            housing = pd.read_sql_query(
                 sql=sql.text(file.read()),
                 con=connection,
                 params={
                     "run_id": utils.ESTIMATES_RUN_ID,
-                    "year": year,
+                    "year": utils.LAUNCH_YEAR,  # only launch year data is used
                 },  # type: ignore
             )
 
+    with utils.GIS_ENGINE.connect() as connection:
+        with open(utils.SQL_FOLDER / "housing" / "get_futuredev.sql") as file:
+            futuredev = pd.read_sql_query(
+                sql=sql.text(file.read()),
+                con=connection,
+                params={
+                    "year": year,
+                    "max_year": utils.LAUNCH_YEAR + 10,  # type: ignore
+                },  # type: ignore
+            )
+
+    return {
+        "housing": housing,
+        "futuredev": futuredev,
+    }
+
 
 def _validate_housing_inputs(
-    housing_inputs: pd.DataFrame,
+    housing_inputs: dict[str, pd.DataFrame],
 ) -> None:
     """Validate the input datasets for households and housing units by structure type."""
     # Validate households and housing units by structure type
     tests.validate_data(
         table_name="Input Households and Housing Units by Structure Type",
-        data=housing_inputs,
+        data=housing_inputs["housing"],
         row_count={"key_columns": {"structure_type"}},
         negative={},
         null={"null_ok": {"hh_pct", "vacancy_rate"}},
     )
 
+    # Validate FUTUREDEV housing units by structure type
+    tests.validate_data(
+        table_name="Input FUTUREDEV Housing Units by Structure Type",
+        data=housing_inputs["futuredev"],
+        row_count={"key_columns": {"structure_type"}},
+        negative={},
+        null={},
+    )
+
 
 def _create_housing_outputs(
-    housing_inputs: pd.DataFrame,
+    housing_inputs: dict[str, pd.DataFrame],
     population: pd.DataFrame,
     year: int,
     prior_housing_data: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
     """Create households and housing units by structure type."""
-    housing = housing_inputs
+    housing = housing_inputs["housing"]
+    futuredev = housing_inputs["futuredev"]
 
     if year == utils.LAUNCH_YEAR:
         return housing[["structure_type", "hs", "hh"]]
@@ -196,19 +219,65 @@ def _create_housing_outputs(
             generator=generator,
         )
 
+    # Use the prior year housing data to check Mobile Home units against FUTUREDEV
+    if prior_housing_data is not None:
+        hs_mh_prior = prior_housing_data.loc[
+            prior_housing_data["structure_type"] == "Mobile Home", "hs"
+        ].sum()
+        hs_mh_futuredev = futuredev.loc[
+            futuredev["structure_type"] == "Mobile Home", "hs"
+        ].sum()
+        hs_mh = housing_mh["hs"].sum()
+
+        if hs_mh_futuredev > 0 and hs_mh_futuredev > (hs_mh - hs_mh_prior):
+            raise ValueError(
+                "FUTUREDEV asserts more Mobile Home units than the calculated change allows."
+            )
+
     # Use the prior year housing data to ensure no housing units are lost
     # For non-Mobile Home structure types
     # Households are included in the max function to avoid edge-cases
     # Where the calculated housing units may be less than the number of households
+    # Ensure that the change in housing units aligns with FUTUREDEV
     if prior_housing_data is not None:
+        # Get prior non-Mobile Home housing units
         prior_housing_non_mh = prior_housing_data.loc[
             prior_housing_data["structure_type"] != "Mobile Home"
         ][["structure_type", "hs"]]
+
+        # Set current housing units to maximum of current, prior, and household counts
+        # Calculate change in housing units relative to prior year
         housing_non_mh = housing_non_mh.merge(
             right=prior_housing_non_mh, on="structure_type", suffixes=("", "_prior")
-        ).assign(hs=lambda x: x[["hs", "hs_prior", "hh"]].max(axis=1))[
+        ).assign(
+            hs=lambda x: x[["hs", "hs_prior", "hh"]].max(axis=1),
+            change=lambda x: x["hs"] - x["hs_prior"],
+        )[
+            ["structure_type", "hs", "hh", "change"]
+        ]
+
+        # Get asserted change in housing units by structure type from FUTUREDEV
+        # For non-Mobile Home structure types
+        futuredev_non_mh = futuredev.loc[futuredev["structure_type"] != "Mobile Home"][
+            ["structure_type", "hs"]
+        ]
+
+        # Ensure that the change in housing units aligns with change from FUTUREDEV
+        # Build housing units accordingly to match FUTUREDEV changes if necessary
+        housing_non_mh = housing_non_mh.merge(
+            right=futuredev_non_mh,
+            on="structure_type",
+            suffixes=("", "_futuredev"),
+            validate="1:1",
+        ).assign(
+            # If the check_futuredev is positive, it means FUTUREDEV asserts more units than the calculated change
+            # In that case, we need to add the difference to the current housing units to match FUTUREDEV
+            hs=lambda x: x["hs"]
+            + (x["hs_futuredev"] - x["change"]).clip(lower=0),
+        )[
             ["structure_type", "hs", "hh"]
         ]
+
     else:
         raise ValueError("No prior year housing data provided post-launch year")
 
