@@ -287,8 +287,7 @@ def forecast(
         hh_horizon / (1 - vr_gross_target),
     )
 
-    # The second equation preserves the launch year ratio between multifamily and single family vacancy rates
-    # vr_mf_horizon / vr_sf_horizon = vr_mf_launch / vr_sf_launch
+    # The second equation preserves the launch year ratio between multifamily and single family occupancy rates
     eq2 = sp.Eq(
         (hh_mf_horizon / hs_mf_horizon) / (hh_sf_horizon / hs_sf_horizon),
         (1 - vr_mf_launch) / (1 - vr_sf_launch),
