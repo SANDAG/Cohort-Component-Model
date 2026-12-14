@@ -45,6 +45,23 @@ with tab1:
 
     st.plotly_chart(fig)
 
+    # Show Dataframe of Enrollment Rates by Age
+    enrollment_table = (
+        (
+            enrollment[(enrollment["Year"] == year) & (enrollment["Age"] <= 50)]
+            .drop(columns=["Year", "Count"])
+            .sort_values(by=["Age"])
+            .reset_index(drop=True)
+        )
+        .pivot(index="Age", columns="Enrollment Category", values="Rate")
+        .sort_index(
+            axis=1,
+            key=lambda idx: idx.map(ENROLLMENT_CATEGORY_ORDER.index),
+        )
+    )
+
+    st.dataframe(enrollment_table)
+
 with tab2:
 
     sub_tab1, sub_tab2 = st.tabs(["By Age", "By Category"])
@@ -74,6 +91,29 @@ with tab2:
 
         st.plotly_chart(fig)
 
+        # Show Dataframe of Enrollment Counts by Age
+        enrollment_table = (
+            (
+                enrollment[(enrollment["Year"] == year) & (enrollment["Age"] <= 50)]
+                .drop(columns=["Year", "Rate"])
+                .sort_values(by=["Age"])
+                .reset_index(drop=True)
+            )
+            .pivot(index="Age", columns="Enrollment Category", values="Count")
+            .sort_index(
+                axis=1,
+                key=lambda idx: idx.map(ENROLLMENT_CATEGORY_ORDER.index),
+            )
+        )
+
+        st.dataframe(
+            enrollment_table,
+            column_config={
+                col: st.column_config.NumberColumn(format="localized")
+                for col in enrollment_table.columns
+            },
+        )
+
     with sub_tab2:
 
         enrollment_grouped = (
@@ -98,3 +138,21 @@ with tab2:
         )
 
         st.plotly_chart(fig2)
+
+        # Show Dataframe of Enrollment Counts by Enrollment Category
+        enrollment_table = (
+            (enrollment_grouped.sort_values(by=["Year"]).reset_index(drop=True))
+            .pivot(index="Year", columns="Enrollment Category", values="Count")
+            .sort_index(
+                axis=1,
+                key=lambda idx: idx.map(ENROLLMENT_CATEGORY_ORDER.index),
+            )
+        )
+
+        st.dataframe(
+            enrollment_table,
+            column_config={
+                col: st.column_config.NumberColumn(format="localized")
+                for col in enrollment_table.columns
+            },
+        )
