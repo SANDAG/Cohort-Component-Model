@@ -37,6 +37,7 @@ with tab1:
         y="Rate",
         color="Enrollment Category",
         range_x=[enrollment["Age"].min(), 50],
+        range_y=[0, 1],
         category_orders={"Enrollment Category": ENROLLMENT_CATEGORY_ORDER},
         title="San Diego Region: Enrollment Rates by Age",
         labels={"Age": "", "Rate": ""},
@@ -64,6 +65,7 @@ with tab2:
             x="Age",
             y="Count",
             range_x=[enrollment["Age"].min(), 50],
+            range_y=[0, enrollment["Count"].max()],
             color="Enrollment Category",
             category_orders={"Enrollment Category": ENROLLMENT_CATEGORY_ORDER},
             title="San Diego Region: Enrollment Counts by Age",
@@ -80,19 +82,15 @@ with tab2:
             .sum()
         )
 
-        # Create year slider to filter dataset
-        year = st.slider(
-            label="**Forecast Year:**",
-            min_value=enrollment["Year"].min(),
-            max_value=enrollment["Year"].max(),
-            key="year enrollment count by category",
-        )
-
         # Show total Enrollment Counts by Category visualization
-        fig2 = px.bar(
-            enrollment_grouped[enrollment_grouped["Year"] == year],
-            x="Enrollment Category",
+        fig2 = px.line(
+            enrollment_grouped,
+            x="Year",
             y="Count",
+            range_y=[
+                enrollment_grouped["Count"].min() - 50000,
+                enrollment_grouped["Count"].max() + 50000,
+            ],
             color="Enrollment Category",
             category_orders={"Enrollment Category": ENROLLMENT_CATEGORY_ORDER},
             title="San Diego Region: Enrollment Counts by Category",
