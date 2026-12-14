@@ -122,7 +122,7 @@ def damped_linear_trend(ts: list, phi: float, n: int) -> list:
     # Where damping reduces the impact of the linear trend over time
     result = ts.copy()
     for t in range(n):
-        result.append(result[-1] + linear_trend * phi**t)
+        result.append(result[-1] + linear_trend * phi ** (t + 1))
     return result[n_ts:]
 
 
