@@ -1,0 +1,231 @@
+---
+title: "Housing Module Controls"
+subtitle: "Mobile Homes, Structure Types, and Vacancy Rates"
+format:
+  html:
+    code-fold: true
+    toc: true
+    number-sections: true
+    embed-resources: true
+jupyter: python3
+---
+
+```{python}
+#| output: false
+import pandas as pd
+
+import python.utils as utils
+import report.series16.housing.forecast_housing as forecast_housing
+
+ccm_run_id = 18  # constant rates forecast
+
+hh_horizon = forecast_housing.get_hh_horizon(run_id=ccm_run_id)
+
+historical_data = forecast_housing.get_historical_data()
+
+scenarios = {
+    "baseline": forecast_housing.get_baseline_forecast(run_id=ccm_run_id, mh_scenario="baseline"),
+    "moderated_trend": forecast_housing.forecast(phi=0.8, hh_horizon=hh_horizon, mh_scenario="baseline", vr_target={"renter": 0.05}),
+    "extended_momentum": forecast_housing.forecast(phi=0.98, hh_horizon=hh_horizon, mh_scenario="baseline", vr_target={"owner": 0.02, "renter": 0.07}),
+    "series15": forecast_housing.forecast(phi=0, hh_horizon=hh_horizon, mh_scenario="baseline", vr_target={"owner": 0.02, "renter": 0.05})
+}
+```
+
+The Regional Cohort Component Model [Housing Module](https://github.com/SANDAG/Cohort-Component-Model/wiki/Housing) generates households and housing units by strucuture type. The module defaults to assuming a fixed number of Mobile Home households and housing units, a constant proportion of non-Mobile Home households assigned to Single Family and Multifamily structure types, and fixed vacancy rates by non-Mobile Home structure types for the duration of the forecast. These assumptions can be modified by a user defined CSV file described [here](https://github.com/SANDAG/Cohort-Component-Model/blob/main/README.md#housing-controls-file-format). This document describes the methodology used to create the user defined CSV file of Housing Module controls.
+
+Currently, SANDAG is exploring four potential scenarios for Housing Module controls described below. Note that Mobile Home households and housing units are assumed to remain constant across all scenarios as they are only altered when given direction by the appropriate land use authorities to do so.
+
+1. Baseline scenario: Assumes the launch year proportions of non-Mobile Home households assigned to Single Family and Multifamily structure types, and the launch year vacancy rates for non-Mobile Home structure types, remain constant throughout the forecast period.
+
+2. Moderated Trend scenario: Continues the observed historical trend in the proportions of non-Mobile Home households assigned to Single Family and Multifamily structure types throughout the forecast period with strong damping applied to moderate the trend and prevent large deviations from the launch year. Vacancy rates for non-Mobile Home structure types are evenly trended throughout the forecast period to target a 5% renter vacancy rate.
+
+3. Extended Momentum scenario: Continues the observed historical trend in proportions of non-Mobile Home households assigned to Single Family and Multifamily structure types throughout the forecast period with minimal damping applied, allowing for larger deviations from the launch year. Vacancy rates for non-Mobile Home structure types are trended throughout the forecast period to target a 2% owner and 7% renter vacancy rate.
+
+4. Series 15 scenario: Mirrors the methodology of the Series 15 Regional Growth Forecast, holding the proportions of non-Mobile Home households assigned to Single Family and Multifamily structure types constant over the forecast period while trending vacancy rates for non-Mobile Home structure types evenly throughout the forecast period to target a 2% owner and 5% renter vacancy rate.
+
+# Historical Trends
+
+The historical trends in proportions of non-Mobile Home households assigned to Single Family and Multifamily structure types, as well as vacancy rates for non-Mobile Home structure types, are analyzed to inform the development of the Housing Module control scenarios. These trends are derived from observed data over previous years and are used to project future changes under different scenarios. Historical data is sourced from SANDAG's publicly released Estimates v25.1 Intercensal (2010-2019) and Estimates v25.1 (2020-2025) releases, providing a consistent time-series for analysis.
+
+```{python}
+#| echo: false
+#| tbl-cap: "Table 1: Historical Housing Data"
+historical_data[["year", "hh_mf_pct", "hh_sf_pct", "vr_mf", "vr_sf", "vr"]]
+```
+
+The table shows a consistent trend of increasing Multifamily households and a corresponding decrease in Single Family households over the historical period. This trend highlights the shifting housing preferences and market dynamics that are considered when developing the Housing Module control scenarios. 
+
+Vacancy rates for Multifamily housing units show a declining trend until 2020, after which they continue to rise until present. Vacancy rates for Single Family housing units remain relatively stable throughout the historical period, exhibiting a less marked decline and subsequent rise than Multifamily housing units. There is a consistent gap in vacancy rates between Single Family and Multifamily housing units, with Multifamily units experiencing higher vacancy rates.
+
+# Methodology for Developing Housing Module Controls
+
+Each type of housing module control uses a distinct methodology to project future housing dynamics. The specific methods employed are explained in further detail in subsequent sub-sections.
+
+The Mobile Home forecast is developed separately and is asserted independently of the other housing structure types, ensuring that changes to Mobile Home households and housing units occur only when instructed by a land use authority and implemented via scheduled development actions.
+
+Proportions of non-Mobile Home households by structure type make use of the observed historical trends, applying a damped linear trend to moderate the influence of historical changes and prevent large deviations from the launch year values. The choice of damping parameter, which controls the strength of the damping effect, is critical in balancing the influence of historical trends with the need to maintain realistic projections over the forecast period and provides practicioners with flexibility to adjust the trend to respond to evolving housing market conditions and policy considerations.
+
+Vacancy rates for non-Mobile Home structure types are projected using a trend to target approach, where the historical vacancy rates are trended towards specified target vacancy rates over the forecast period. This method ensures that the vacancy rates evolve in a controlled manner, reflecting policy-driven targets for the housing market.
+
+## Damped Linear Trend
+
+A damped linear trend method is used to project the future proportions of non-Mobile Home households assigned to Single Family and Multifamily structure types. The methodology is implemented as follows.
+
+1. Identify the historical proportions of non-Mobile Home households assigned to Single Family and Multifamily structure types over the observed period.
+2. Fit a linear trend to the historical proportions to capture the underlying trajectory of changes in housing preferences.
+3. Apply a damping parameter to the linear trend to moderate its influence, ensuring that the projected proportions do not deviate excessively from the launch year values.
+4. Use the damped trend to project the future proportions of non-Mobile Home households assigned to each structure type throughout the forecast period.
+
+$$
+P_{t} = P_{t-1} + {\Delta P}*\phi^{t} \tag{1}
+$$
+
+Where:
+
+- $P_{t}$ is the projected proportion of non-Mobile Home households at time $t$, with $t$ representing the time step in the forecast period
+- $\Delta P$ is the change in proportion based on the historical linear trend
+- $\phi$ is the damping parameter controlling the strength of the damping effect
+- $t_0$ is the launch year
+
+Typically, values of the damping parameter $\phi$ range between 0.8 and 0.98, with higher values indicating less damping and greater adherence to the historical trend over time while lower values indicate stronger damping and more conservative projections. See [Hyndman and Athanasopoulos (2018)](https://otexts.com/fpp3/exponential-smoothing.html#damped-trend-methods).
+
+This process is designed to balance the influence of historical trends with the need to maintain realistic projections, providing a controlled approach to forecasting the distribution of non-Mobile Home households across different housing structure types.
+
+## Trend to Target  {#sec-section-22}
+
+A simple trend to target is used to project future vacancy rates for non-Mobile Home structure types, guiding them towards specified target levels over the forecast period. The methodology involves identifying the current vacancy rates, determining the desired target rates, and applying a linear trend to gradually adjust the vacancy rates towards the targets while maintaining a realistic trajectory based on historical patterns.
+
+$$
+V_{t} = V_{0} + \frac{(V_{\text{target}} - V_{0})}{T} \cdot (t - t_0) \tag{2}
+$$
+
+Where:
+
+- $V_{t}$ - is the projected vacancy rate at time $t$
+- $V_{0}$ - the vacancy rate at the launch year
+- $V_{\text{target}}$ - the desired target vacancy rate
+- $T$ - the total number of time steps in the forecast period
+- $t_{0}$ - the launch year
+
+This process is entirely policy-driven and does not rely on market forces or other external factors, ensuring that vacancy rates are adjusted according to predetermined targets rather than observed trends. The difficult part of this approach lies in accurately setting the target vacancy rates for each structure type, as policy-driven targets are provided in terms of owner and renter vacancy rates rather than gross vacancy rates or vacancy rates for specific structure types. This is discussed in the following section.
+
+## Translating Owner/Renter Vacancy Targets to Structure Types
+
+Vacancy rates are forecasted to trend towards specified target values over the forecast horizon. Gross vacancy rate targets are relatively simple to implement, assuming the launch year ratio of the multifamily vacancy rate to single family vacancy rate remains constant over the forecast horizon. For owner- and renter-specific targets, the respective vacancy rates are translated into a single gross vacancy rate target using the launch year ratio of owner- to renter-occupied units from the ACS 1-year detailed tables. This is accomplished through a two-step process.
+
+### Step 1: Calculate Units Required for Owner/Renter Vacancy Targets
+For each owner/renter vacancy rate target specified, calculate the units required to meet the target in the launch year based on the number of owner- and renter-occupied units from the ACS 1-year detailed tables B25004 and B25003. This mirrors the approach used by the California Department of Housing and Community Development (HCD) in calculating vacancy rates for different tenure types in the 7th Cycle Regional Housing Needs Determination (RHND).
+
+$$
+U_{\text{tenure}} = \frac{R_{\text{tenure}} * (V_{\text{tenure}} + O_{\text{tenure}}) - V_{\text{tenure}}}{(1 - R_{\text{tenure}})} \tag{3}
+$$
+
+Where:
+
+- $U_{\text{tenure}}$ - units required to meet the vacancy rate target for the specified tenure
+- $R_{\text{tenure}}$ - vacancy rate target for the specified tenure
+- $V_{\text{tenure}}$ - vacant units for the specified tenure in the launch year
+- $O_{\text{tenure}}$ - occupied units for the specified tenure in the launch year
+
+### Step 2: Calculate Gross Vacancy Rate Target
+Once both owner- and renter-specific unit requirements have been calculated, they are added to the launch year vacancy and occupancy counts to calculate the target gross vacancy rate that would achieve the specified owner- and renter-specific targets.
+
+$$
+R_{\text{gross}} = \frac{U + V}{U + V + O} \tag{4}
+$$
+
+Where:
+
+- $U$ - units required to meet the vacancy rate target across tenure
+- $V$ - vacant units in the launch year across tenure
+- $O$ - occupied units in the launch year across tenure
+
+This provides a gross vacancy rate target that accounts for both owner- and renter-specific vacancy rate targets for the horizon year.
+
+### Step 3: Solve for Horizon Year Vacancy Rates by Structure Type
+
+With the target gross vacancy rate calculated, the horizon year households by structure type are estimated using a damped linear trend and the horizon year vacancy rates by structure type are calculated by solving a system of equations that ensures the overall gross vacancy rate matches the target while maintaining the structure type-specific ratio of vacancy rates observed in the launch year.
+
+The system of equations for calculating the horizon year vacancy rates by structure type can be expressed as:
+
+$$
+hs_{\text{T}} = \frac{hh_{\text{T}}}{1-R_{\text{gross}}} \tag{5}
+$$
+$$
+(\frac{R_{\text{mf}}}{R_{\text{sf}}})_{\text{T}} = (\frac{R_{\text{mf}}}{R_{\text{sf}}})_{\text{0}} \tag{6}
+$$
+
+Where:
+
+- $hs_{\text{T}}$ - housing units in the horizon year
+- $hh_{\text{T}}$ - households in the horizon year
+- $R_{\text{gross}}$ - the target gross vacancy rate
+
+And:
+
+- $(\frac{R_{\text{mf}}}{R_{\text{sf}}})_{\text{T}}$ - the ratio of multifamily to single family vacancy rates in the horizon year
+- $(\frac{R_{\text{mf}}}{R_{\text{sf}}})_{\text{0}}$ - the ratio of multifamily to single family vacancy rates in the launch year
+
+### Step 4: Forecast Horizon Year Vacancy Rates by Structure Type
+The horizon year vacancy rates by structure type are forecasted based on the solved values from the previous step using the simple trend to target method described in [section 2.2](#sec-section-22), ensuring that the overall gross vacancy rate target is met while maintaining the relative ratios of vacancy rates between multifamily and single-family units. 
+
+
+# Forecast Scenarios
+
+## Baseline
+
+The Baseline scenario assumes that the proportions of non-Mobile Home households assigned to Single Family and Multifamily structure types, as well as the vacancy rates for non-Mobile Home structure types, remain constant at their launch year values throughout the forecast period. This scenario serves as a reference point against which the impacts of other scenarios can be compared, providing a stable baseline for evaluating changes in housing dynamics over time.
+
+```{python}
+#| echo: false
+#| tbl-cap: "Table 2: Baseline Forecast Scenario"
+scenarios["baseline"][["hh_mf_pct", "hh_sf_pct", "vr_mf", "vr_sf", "vr"]].head(1)
+```
+
+## Moderated Trend
+
+The Moderated Trend scenario continues the observed historical trend in proportions of non-Mobile Home households assigned to Single Family and Multifamily structure types throughout the forecast period with strong damping applied to moderate the trend and prevent large deviations from the launch year. 
+
+Vacancy rates for non-Mobile Home structure types are evenly trended throughout the forecast period to target a 5% renter vacancy rate. A 5% renter vacancy rate is chosen to reflect California State Government Code [65584.01 (E)](https://codes.findlaw.com/ca/government-code/gov-sect-65584-01/), which defines the vacancy rate for a healthy rental housing market to be considered no less than 5 percent.
+
+This scenario reflects a balanced approach, allowing for some change in housing dynamics while maintaining stability relative to the launch year.
+
+```{python}
+#| echo: false
+#| tbl-cap: "Table 3: Moderated Trend Forecast Scenario"
+scenarios["moderated_trend"][["year", "hh_mf_pct", "hh_sf_pct", "vr_mf", "vr_sf", "vr"]]
+```
+
+## Extended Momentum
+
+The Extended Momentum scenario projects the continuation of historical trends in proportions of non-Mobile Home households assigned to Single Family and Multifamily structure types with minimal damping, allowing for more pronounced changes over the forecast period. 
+
+Vacancy rates for non-Mobile Home structure types are evenly trended throughout the forecast period to target a 2% owner and 7% renter vacancy rate. A 2% owner and 7% renter vacancy rate are chosen to reflect the California Department of Housing and Community Development's definitions of a healthy housing market in the 7th Cycle Regional Housing Needs Determination (RHND) defined in their publication, [California's Housing Future 2040: The Next Regional Housing Needs Allocation](https://www.hcd.ca.gov/sites/default/files/docs/planning-and-community/rhna/cahf-2040-rhna-report-2024.pdf).
+
+This scenario represents a more aggressive projection of housing dynamics, reflecting the potential for significant shifts in household distribution and vacancy rates over time.
+
+```{python}
+#| echo: false
+#| tbl-cap: "Table 4: Extended Momentum Forecast Scenario"
+scenarios["extended_momentum"][["year", "hh_mf_pct", "hh_sf_pct", "vr_mf", "vr_sf", "vr"]]
+```
+
+## Series 15
+
+The Series 15 scenario mirrors the methodology of what was done in the Series 15 Regional Growth Forecast, holding the proportions of non-Mobile Home households assigned to Single Family and Multifamily structure types constant over the forecast period while trending vacancy rates for non-Mobile Home structure types evenly throughout the forecast period to target a 2% owner and 5% renter vacancy rate.
+
+```{python}
+#| echo: false
+#| tbl-cap: "Table 5: Series 15 Forecast Scenario"
+scenarios["series15"][["year", "hh_mf_pct", "hh_sf_pct", "vr_mf", "vr_sf", "vr"]]
+```
+
+# Outputs
+
+Three sets of housing forecast scenarios have been generated: Baseline, Moderated Trend, and Extended Momentum. These scenarios are written out to CSV files in the output folder for use as Housing Module control files in future Cohort Component model runs. See the README section on the [Configuration File Settings](https://github.com/SANDAG/Cohort-Component-Model#configuration-file-settings) for further instruction on how to utilize these files.
+
+```{python}
+# Write out the scenarios to CSV files to use as Housing Module control files
+for scenario, df in scenarios.items():
+    df[["year", "hh_mh", "hs_mh", "hh_mf_pct", "hh_sf_pct", "vr_mf", "vr_sf"]].to_csv(utils.OUTPUT_FOLDER / f"housing_controls_{scenario}.csv", index=False)
+```
