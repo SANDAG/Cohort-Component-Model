@@ -48,7 +48,11 @@ with tab1:
     # Show Dataframe of Enrollment Rates by Age
     enrollment_table = (
         (
-            enrollment[(enrollment["Year"] == year) & (enrollment["Age"] <= 50)]
+            enrollment[
+                (enrollment["Year"] == year)
+                & (enrollment["Age"] >= 4)
+                & (enrollment["Age"] <= 50)
+            ]
             .drop(columns=["Year", "Count"])
             .sort_values(by=["Age"])
             .reset_index(drop=True)
@@ -94,7 +98,11 @@ with tab2:
         # Show Dataframe of Enrollment Counts by Age
         enrollment_table = (
             (
-                enrollment[(enrollment["Year"] == year) & (enrollment["Age"] <= 50)]
+                enrollment[
+                    (enrollment["Year"] == year)
+                    & (enrollment["Age"] >= 4)
+                    & (enrollment["Age"] <= 50)
+                ]
                 .drop(columns=["Year", "Rate"])
                 .sort_values(by=["Age"])
                 .reset_index(drop=True)
@@ -117,7 +125,7 @@ with tab2:
     with sub_tab2:
 
         enrollment_grouped = (
-            enrollment[enrollment["Age"] <= 50]
+            enrollment[(enrollment["Age"] >= 4) & (enrollment["Age"] <= 50)]
             .groupby(["Enrollment Category", "Year"], as_index=False)
             .sum()
         )
