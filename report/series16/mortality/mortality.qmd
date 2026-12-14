@@ -37,7 +37,7 @@ We build the historical time series for forecasting using the functions defined 
 
 Mortality rates draw on the CDC WONDER mortality database for ages 0 to 84, now paired with the UN DESA Life Table Survivors dataset for ages 85 and older. For both data sources, mortality rates are calculated as five-year averages, meaning the reported mortality rate for a given year represents the average rate over that year and the four preceding years. See [wiki/Death-Rates.md](Death-Rates.md) for the full data source descriptions, the county/state/national substitution hierarchy, population supplementation, and the UN DESA scaling methodology used to reconcile the two datasets for ages 85 and older.
 
-CDC WONDER Mortality data is available for the years 2010-2020 and 2022-2024. Because 2021 is unavailable, we use 2020 data as a substitute to maintain continuity in the time series. We have presented the life expectancy for the years 2010-2024 below, using life expectancy as the comparison metric because it provides a summary statistic we can easily use to evaluate the forecasts across different scenarios and race/ethnicity groups. However, for forecasting life expectancy and mortality rates, we restrict our training data to 2022-2024 to ensure consistency with the updated race and ethnicity classifications.
+CDC WONDER Mortality data is available for the years 2010-2020 and 2022-2024, with each year of data shown representing a five-year moving average of the four preceding years plus the current. Data for 2021 is unavailable because the CDC mortality product's race/ethnicity classification changed after 2020, and the updated product only extends back to 2018, resulting in too little historical data to calculate a five-year average for 2021. As such, data for 2021 is substituted with data from 2020 to maintain continuity in the historical series. We have presented the life expectancy for the years 2010-2024 below, using life expectancy as the comparison metric because it provides a summary statistic we can easily use to evaluate the forecasts across different scenarios and race/ethnicity groups. However, for forecasting life expectancy and mortality rates, we restrict our training data to 2022-2024 to ensure consistency with the updated race and ethnicity classifications.
 
 After 2020, the CDC WONDER Mortality database expanded its race and ethnicity classifications from five categories to seven categories. Because Two or More Races and Hawaiian or Pacific Islander do not exist as separate categories prior to 2022, extending the series back in time would require proxying these two categories using the product's all-races, non-Hispanic mortality data and giving both identical rates that reflect the overall non-Hispanic population rather than group-specific mortality. We also considered using 2010 to 2020, but found that this period is not representative of the true mortality rates for Hawaiian or Pacific Islander and Two or More Races. As a result, we focus on the 2022-2024 period, which lets us use true group-specific rates for all seven race and ethnicity classifications without proxying.
 
@@ -114,7 +114,7 @@ Where:
 
 Typically, values of the damping parameter (`phi`) range between 0.8 and 0.98, with higher values indicating less damping and greater adherence to the historical trend over time while lower values indicate stronger damping and more conservative projections. See [Hyndman and Athanasopoulos (2018)](https://otexts.com/fpp3/exponential-smoothing.html#damped-trend-methods) for further background on damped trend methods.
 
-Per the findings in our paper "Evaluating Mortality Forecasting Models in San Diego County", a damping value of 0.8 performs the best for capturing recent trends in mortality while avoiding overfitting in conjunction with our custom Lee-Carter model. In addition to our constant model forecast which serves as the baseline and our 0.8 damped Lee-Carter model (`moderated` scenario) which serves as the primary forecast, we also evaluated a custom blended damped Lee-Carter model (`extended` scenario) to emulate a scenario in which certain race/ethnicities' historical trends are carried forward with minimal to strong damping.
+Per the findings in our paper "Evaluating Mortality Forecasting Models in San Diego County", a damping value of 0.8 performs the best for capturing recent trends in mortality while avoiding overfitting in conjunction with our custom Lee-Carter model. In addition to our constant model forecast and our 0.8 damped Lee-Carter model (`moderated` scenario), we also evaluated a custom blended damped Lee-Carter model (`extended` scenario) to emulate a scenario in which certain race/ethnicities' historical trends are carried forward with minimal to strong damping.
 
 The resulting forecasts provide predicted mortality rates for each age, sex, and race/ethnicity group for 2025 to 2050. These forecasts can be used to generate an input file, as described in [the wiki](https://github.com/SANDAG/Cohort-Component-Model/wiki/Death-Rates#forecasted-mortality-rates-optional) and [README](https://github.com/SANDAG/Cohort-Component-Model/blob/main/README.md#mortality-rates-file-format), which can then be referenced in the `config.yml` file to assert mortality rates for forecasting years.
 
@@ -128,7 +128,7 @@ The Constant scenario holds mortality rates fixed at the launch year throughout 
 
 ```{python}
 #| output: false
-baseline_forecast = forecast_mortality.get_baseline_forecast(run_id=6)
+baseline_forecast = forecast_mortality.get_baseline_forecast(run_id=18)
 ```
 
 **Forecasted Life Expectancies**
@@ -189,14 +189,14 @@ phi = {
     ("Male", "Hispanic"): 0.95,
     ("Male", "Non-Hispanic, American Indian or Alaska Native"): 0.8, 
     ("Male", "Non-Hispanic, Asian"): 0.95,
-    ("Male", "Non-Hispanic, Black"): 0.95,
+    ("Male", "Non-Hispanic, Black"): 0.8,
     ("Male", "Non-Hispanic, Hawaiian or Pacific Islander"): 0.8,    
     ("Male", "Non-Hispanic, Two or More Races"): 0.95, # increase then decrease 
     ("Male", "Non-Hispanic, White"): 0.95, # increase then decrease
     ("Female", "Hispanic"): 0.95,
     ("Female", "Non-Hispanic, American Indian or Alaska Native"): 0.8, 
     ("Female", "Non-Hispanic, Asian"): 0.95, # increase then decrease
-    ("Female", "Non-Hispanic, Black"): 0.95,
+    ("Female", "Non-Hispanic, Black"): 0.8,
     ("Female", "Non-Hispanic, Hawaiian or Pacific Islander"): 0.8,     
     ("Female", "Non-Hispanic, Two or More Races"): 0.95, # increase then decrease 
     ("Female", "Non-Hispanic, White"): 0.95,
@@ -232,9 +232,9 @@ forecast_mortality.life_expectancy_table(extended_forecast, "Female", [2025, 203
 
 The Extended Momentum scenario demonstrates a custom blend of minimal and strong damping on mortality trends, applying a different damping value to each sex and race/ethnicity group. As mentioned earlier and in our paper, `phi=0.8` reflects our choice of stronger damping and is used as the baseline for groups with more volatile historical mortality trends, while `phi=0.95` is applied to groups with more stable historical trends to allow their patterns to carry through the forecast, providing both ends of the recommended range. We opted for `phi=0.95` rather than `phi=0.98` as it provides a balance between allowing historical trends to influence the forecast while avoiding unrealstic and exaggerated fluctuations that can be seen in `phi=0.98`, ensuring that the projections remain both realistic and consistent with observed historical patterns.
 
-Across both genders, American Indian or Alaska Native and Hawaiian or Pacific Islander life expectancy is damped more heavily (`phi=0.8`) to prevent overreaction to historical fluctuations while all other race/ethnicities are damped less (`phi=0.95`) to allow their historical trends to carry through the forecast. In particular, Male White and Two or More Races and Female Asian and Two or More Races see an increase in life expectancy before a decline over their forecast period, demonstrating that the initial improvement gradually diminishes over time as a result of early mortality improvements at older ages eventually being outweighed by rising mortality at younger ages.
+Across both genders, American Indian or Alaska Native, Black, and Hawaiian or Pacific Islander life expectancy are damped more heavily (`phi=0.8`) to prevent overreaction to historical fluctuations while all other race/ethnicities are damped less (`phi=0.95`) to allow their historical trends to carry through the forecast. In particular, Male White and Two or More Races and Female Asian and Two or More Races see an increase in life expectancy before a decline over their forecast period, demonstrating that the initial improvement gradually diminishes over time as a result of early mortality improvements at older ages eventually being outweighed by rising mortality at younger ages.
 
-For Male life expectancy as of 2050, Two or More Races has the highest projected life expectancy among all race/ethnicity groups, followed by Asian, White, Hispanic, Hawaiian or Pacific Islander, American Indian or Alaska Native, and lastly Black. Female life expectancy follows a similar pattern except Hispanic life expectancy is higher than White life expectancy. With all race/ethnicities except for American Indian or Alaska Native and Hawaiian or Pacific Islander being minimally damped, the projections reflect a more natural approach to future mortality and life expectancy for the majority of groups.
+For Male life expectancy as of 2050, Two or More Races has the highest projected life expectancy among all race/ethnicity groups, followed by Asian, White, Hispanic, Black, Hawaiian or Pacific Islander, and lastly American Indian or Alaska Native. Female life expectancy follows a similar pattern except Hispanic life expectancy is higher than White life expectancy and Black is now below Hawaiian or Pacific Islander and higher than American Indian or Alaska Native. With all race/ethnicities except for American Indian or Alaska Native and Hawaiian or Pacific Islander being minimally damped, the projections reflect a more natural approach to future mortality and life expectancy for the majority of groups.
 
 ## Outputs
 
