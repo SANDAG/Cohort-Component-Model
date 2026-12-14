@@ -329,6 +329,13 @@ def get_baseline_forecast(run_id: int) -> pd.DataFrame:
                 params={"run_id": run_id, "year": utils.LAUNCH_YEAR},
             )
 
+    # Raise error if there is no data found
+    if baseline_forecast.empty:
+        raise ValueError(
+            f"No baseline forecast data found for run_id={run_id}, "
+            f"year={utils.LAUNCH_YEAR}."
+        )
+
     return baseline_forecast
 
 
