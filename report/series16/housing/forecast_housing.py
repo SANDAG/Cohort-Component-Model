@@ -18,7 +18,7 @@ def get_baseline_forecast(run_id: int, mh_scenario: str) -> pd.DataFrame:
             )
 
     # Raise error if there is no data found
-    if baseline_forecast.empty:
+    if baseline_forecast.empty or baseline_forecast.isna().any().any():
         raise ValueError(
             f"No baseline forecast data found for run_id={run_id}, "
             f"year={utils.LAUNCH_YEAR}."
