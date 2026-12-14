@@ -2,7 +2,6 @@
 
 import logging
 import math
-import os.path
 import pathlib
 import yaml
 
@@ -84,6 +83,17 @@ ESTIMATES_ENGINE = sql.create_engine(
     fast_executemany=True,
 )
 
+GIS_ENGINE = sql.create_engine(
+    "mssql+pyodbc://@"
+    + _secrets["sql"]["gis"]["server"]
+    + "/"
+    + _secrets["sql"]["gis"]["database"]
+    + "?trusted_connection=yes"
+    + "&driver=ODBC Driver 18 for SQL Server"
+    + "&TrustServerCertificate=yes",
+    fast_executemany=True,
+)
+
 #########################
 # RUNTIME CONFIGURATION #
 #########################
@@ -106,14 +116,25 @@ HORIZON_YEAR = input_parser.horizon_year
 VERSION = input_parser.version
 COMMENTS = input_parser.comments
 ESTIMATES_RUN_ID = input_parser.estimates_run_id
+FERTILITY_RATES = input_parser.fertility_rates
+GQ_CONTROLS = input_parser.gq_controls
+HOUSING_CONTROLS = input_parser.housing_controls
 MIGRATION_CONTROLS = input_parser.migration_controls
 MORTALITY_RATES = input_parser.mortality_rates
-FERTILITY_RATES = input_parser.fertility_rates
 LOAD_TO_DATABASE = input_parser.load_to_database
 
 logger.info(
     f"Runtime configuration loaded: launch_year={LAUNCH_YEAR}, horizon_year={HORIZON_YEAR}"
 )
+
+if FERTILITY_RATES is not None:
+    logger.info("Fertility rates loaded from configuration file")
+
+if GQ_CONTROLS is not None:
+    logger.info("GQ controls loaded from configuration file")
+
+if HOUSING_CONTROLS is not None:
+    logger.info("Housing controls loaded from configuration file")
 
 if MIGRATION_CONTROLS is not None:
     logger.info("Migration controls loaded from configuration file")
@@ -121,8 +142,6 @@ if MIGRATION_CONTROLS is not None:
 if MORTALITY_RATES is not None:
     logger.info("Mortality rates loaded from configuration file")
 
-if FERTILITY_RATES is not None:
-    logger.info("Fertility rates loaded from configuration file")
 
 ##############################
 # UTILITY LISTS AND MAPPINGS #
@@ -155,7 +174,8 @@ AGE_MAPPING = {
     "85 and Older": {"min": 85, "max": 99},
 }
 
-# Hardcoded percentage of newborns that are Male sex
+# Percentage of newborns that are Male sex
+# See https://github.com/SANDAG/Cohort-Component-Model/issues/220
 MALE_PCT = 0.512
 
 # Hardcoded maximum allowed in/out migration rate
@@ -711,7 +731,13 @@ def weighted_moving_average(
 def wipe_output_files(folder: pathlib.Path = OUTPUT_FOLDER) -> int:
     """Delete model output CSV files and return count deleted."""
     deleted = 0
-    for filename in ["components.csv", "population.csv", "rates.csv"]:
+    for filename in [
+        "components.csv",
+        "enrollment.csv",
+        "housing.csv",
+        "population.csv",
+        "rates.csv",
+    ]:
         file_path = folder / filename
         if file_path.is_file():
             file_path.unlink()
@@ -723,10 +749,17 @@ def wipe_output_files(folder: pathlib.Path = OUTPUT_FOLDER) -> int:
 
 def write_df(year: int, df: pd.DataFrame, fp: pathlib.Path) -> None:
     """Write DataFrame for increment year."""
-    df = df.sort_values(by=["age", "sex", "ethnicity"])
+    # If DataFrame has age/sex/ethnicity then sort
+    if {"age", "sex", "ethnicity"}.issubset(df.columns):
+        df = df.sort_values(by=["age", "sex", "ethnicity"])
+    elif {"structure_type"}.issubset(df.columns):
+        df = df.sort_values(by=["structure_type"])
+
+    # Insert increment
     df.insert(0, "year", year)
 
-    if os.path.isfile(fp):
+    # Append if the file already exists, otherwise write a new file
+    if fp.is_file():
         df.to_csv(fp, mode="a", index=False, header=False)
     else:
         df.to_csv(fp, mode="w", index=False)

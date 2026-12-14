@@ -1,6 +1,6 @@
 """This module contains utility functions used in report generation."""
 
-import os
+import pathlib
 import sys
 
 import pandas as pd
@@ -9,7 +9,9 @@ import sqlalchemy as sql
 from typing import List
 
 # Add the parent directory to sys.path
-sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+# sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+# Add the parent directory to sys.path
+sys.path.append(str(pathlib.Path(__file__).resolve().parent.parent))
 
 import python.utils as utils
 
@@ -112,6 +114,7 @@ def get_data(data_selector: str, run_id: int | None = None) -> dict:
     datasets = {
         "population": {"fp": "output/population.csv", "qry": "report/population.sql"},
         "components": {"fp": "output/components.csv", "qry": "report/components.sql"},
+        "housing": {"fp": "output/housing.csv", "qry": "report/housing.sql"},
         "rates": {"fp": "output/rates.csv", "qry": "report/rates.sql"},
     }
 

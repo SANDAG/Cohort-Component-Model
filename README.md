@@ -10,16 +10,18 @@ Set the configuration file **config.yml** parameters specific to the model run o
 ## Configuration File Settings
 *Note that the configuration file contains datasets stored on a SQL server instance accessed at runtime through queries. It is possible to provide query results as local datasets and migrate the SQL datasets to the **csv** section of the configuration file to remove the dependency on the SQL instance.*
 ```yaml
-version: "1.0.0-dev"
+version: "1.2.0-dev"
 comments: "No Comments" # Add comments pertaining to the run
 configurations:
-  estimates_run_id: 237  # the SANDAG Estimates Program production run to use for the launch year population
+  estimates_run_id: 240  # Series 16 Estimates 2020-2025
 csv:
-  fertility_rates: null # optional csv with columns: (year, age, sex, race, rate_birth)
+  fertility_rates: null  # optional csv with columns: (year, age, sex, race, rate_birth)
+  gq_controls: null  # optional csv with columns: (year, gq_mil, gq_prison, gq_college)
+  housing_controls: null  # optional csv with columns: (year, hh_mh, hs_mh, hh_mf_pct, hh_sf_pct, vr_mf, vr_sf)
   migration_controls: null  # optional csv with columns: (year,ins,outs)
-  mortality_rates: null # optional csv with columns: (year, age, sex, race, rate_death)
+  mortality_rates: null  # optional csv with columns: (year, age, sex, race, rate_death)
 interval:  # forecast interval
-  launch: 2020  # last year before forecast starts
+  launch: 2025  # last year before forecast starts
   horizon: 2050  # forecast end year
 sql:  # SQL server options
   load_to_database: False # Set as True if output has to be loaded to database
@@ -30,21 +32,53 @@ If fertility rates are provided, the CSV should include one row per year, age, s
 
 ```csv
 year,age,sex,ethnicity,rate_birth
-2023,15,Female,"Non-Hispanic, American Indian or Alaska Native",0.01431606
+2026,15,Female,"Non-Hispanic, American Indian or Alaska Native",0.01431606
 ...
-2024,30,Female,"Hispanic",0.09667108
+2027,30,Female,"Hispanic",0.09667108
 ...
-2025,44,Female,"Non-Hispanic, White",0.01539245
+2050,44,Female,"Non-Hispanic, White",0.01539245
 ```
 
+### Group Quarters Controls File Format
+If group quarters controls are provided, the CSV should include one row per year post-launch year with all values > 0:
+
+```csv
+year,gq_mil,gq_prison,gq_college
+2026,34505,10708,40299
+2027,36789,10708,45682
+...
+2050,36789,11231,52430
+```
+
+### Housing Controls File Format
+If housing controls are provided, the CSV should include one row per year post-launch year with all values >= 0:
+
+```csv
+year,hh_mh,hs_mh,hh_mf_pct,hh_sf_pct,vr_mf,vr_sf
+2026,39209,42348,0.378073,0.621927,0.078359,0.047428
+2027,39199,42215,0.382012,0.617988,0.081521,0.049853
+...
+2050,39182,42185,0.415863,0.584137,0.085697,0.051592
+```
+
+Where the fields are defined as follows:
+
+- hh_mh - Total Mobile Home Households
+- hs_mh - Total Mobile Home Housing Units
+- hh_mf_pct - Multifamily structure type proportion of Non-Mobile Home Households
+- hh_sf_pct - Single Family structure type proportion of Non-Mobile Home households
+- vr_mf - Gross vacancy rate for Multifamily structure type
+- vr_sf - Gross vacancy rate for Single Family structure type
+
 ### Migration Controls File Format
-If migration controls are provided, the CSV should include one row per year post launch year with ins/outs totals >= 0:
+If migration controls are provided, the CSV should include one row per year post-launch year with ins/outs totals > 0:
 
 ```csv
 year,ins,outs
-2023,52000,47000
-2024,54000,50000
-2025,53250,49100
+2026,52000,47000
+2027,54000,50000
+...
+2050,53250,49100
 ```
 
 ### Mortality Rates File Format
@@ -52,11 +86,11 @@ If mortality rates are provided, the CSV should include one row per year, age, s
 
 ```csv
 year,age,sex,ethnicity,rate_death
-2023,0.0,Female,"Non-Hispanic, American Indian or Alaska Native",0.0013964641191015427
+2026,0.0,Female,"Non-Hispanic, American Indian or Alaska Native",0.0013964641191015427
 ...
-2024,45.0,Male,"Hispanic",0.0022017810643757416
+2027,45.0,Male,"Hispanic",0.0022017810643757416
 ...
-2025,99.0,Male,"Non-Hispanic, White",0.16650980
+2050,99.0,Male,"Non-Hispanic, White",0.16650980
 ```
 
 ### Configuration of Private Data in secrets.yml
@@ -68,12 +102,17 @@ Under the `sql: ccm` section, the `<SqlInstanceName>` and `<SqlDatabaseName>` id
 
 Under the `sql: estimates` section, the `<SqlInstanceName>` and `<SqlDatabaseName>` identify the production SQL instance/server and production [SANDAG Estimate's Program](https://github.com/SANDAG/Estimates-Program) database.
 
+Under the `sql: gis` section, the `<SqlInstanceName>` and `<SqlDatabaseName>` identify the production SQL instance/server and production forecast database managed jointly by SANDAG's GIS team and Estimates & Forecasts.
+
 ```yaml
 sql:
   ccm:
     server: "<SqlInstanceName>"
     database: "<SqlDatabaseName>"
   estimates:
+    server: "<SqlInstanceName>"
+    database: "<SqlDatabaseName>"
+  gis:
     server: "<SqlInstanceName>"
     database: "<SqlDatabaseName>"
 ```
@@ -106,6 +145,26 @@ direction TB
         deaths INT
         ins INT
         outs INT
+        gq_mil_adj INT
+        gq_prison_adj INT
+        gq_college_adj INT
+    }
+
+    outputs_enrollment {
+        run_id INT UK, FK
+        year INT UK
+        age INT UK
+        enrollment_category NVARCHAR(10) UK
+        enrollment INT
+        rate_enrollment FLOAT
+    }
+
+    outputs_housing {
+        run_id INT UK, FK
+        year INT UK
+        structure_type NVARCHAR(10) UK
+        hs INT
+        hh INT
     }
 
     outputs_population {
@@ -165,6 +224,8 @@ direction TB
     }
 
     outputs_components ||--o{ metadata_run : "run_id"
+    outputs_enrollment ||--o{ metadata_run : "run_id"
+    outputs_housing ||--o{ metadata_run : "run_id"
     outputs_population ||--o{ metadata_run : "run_id"
     outputs_rates ||--o{ metadata_run : "run_id"
 ```

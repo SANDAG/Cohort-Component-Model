@@ -21,7 +21,12 @@ st.markdown("""
 """)
 
 # Set session state variables To None before a selection of Dataset
-for key in ["population_data", "components_data", "rates_data"]:
+for key in [
+    "population_data",
+    "components_data",
+    "housing_data",
+    "rates_data",
+]:
     if key not in st.session_state:
         st.session_state[key] = None
     else:
@@ -44,10 +49,12 @@ if data_selector == "CSV":
     if (
         True in csv_dict["population"]
         and True in csv_dict["components"]
+        and True in csv_dict["housing"]
         and True in csv_dict["rates"]
     ):
         st.session_state.population_data = csv_dict["population"][True]
         st.session_state.components_data = csv_dict["components"][True]
+        st.session_state.housing_data = csv_dict["housing"][True]
         st.session_state.rates_data = csv_dict["rates"][True]
         # Put messsage saying CSVs loaded successfully, select report from left side menu
         st.success("✅ All CSVs Loaded. Select Report From Left Side Menu")
@@ -56,7 +63,7 @@ if data_selector == "CSV":
     else:
         failed = [
             name
-            for name in ["population", "components", "rates"]
+            for name in ["population", "components", "housing", "rates"]
             if True not in csv_dict[name]
         ]
         failed_str = ", ".join(failed)
@@ -95,7 +102,12 @@ elif data_selector == "SQL Database":
         if not runs["selection"]["rows"]:
 
             # Set session state variables for data to None if haven't selected run
-            for key in ["population_dat", "components_data", "rates_data"]:
+            for key in [
+                "population_data",
+                "components_data",
+                "housing_data",
+                "rates_data",
+            ]:
                 if key not in st.session_state:
                     st.session_state[key] = None
                 else:
@@ -119,11 +131,13 @@ elif data_selector == "SQL Database":
             if (
                 True in sql_dict["population"]
                 and True in sql_dict["components"]
+                and True in sql_dict["housing"]
                 and True in sql_dict["rates"]
             ):
 
                 st.session_state.population_data = sql_dict["population"][True]
                 st.session_state.components_data = sql_dict["components"][True]
+                st.session_state.housing_data = sql_dict["housing"][True]
                 st.session_state.rates_data = sql_dict["rates"][True]
                 # Put messsage saying SQL data loaded successfully, select report from left side menu
                 st.success("✅ All SQL Data Loaded. Select Report From Left Side Menu")
@@ -132,7 +146,12 @@ elif data_selector == "SQL Database":
             else:
                 failed = [
                     name
-                    for name in ["population", "components", "rates"]
+                    for name in [
+                        "population",
+                        "components",
+                        "housing",
+                        "rates",
+                    ]
                     if True not in sql_dict[name]
                 ]
                 failed_str = ", ".join(failed)
