@@ -23,8 +23,6 @@ class InputParser:
         estimates_run_id (int): The run ID for the Estimates Program launch year run
         fertility_rates (pd.DataFrame | None): Optional fertility rates by
             race, sex, and age. If not provided, set to None.
-        gq_controls (pd.DataFrame | None): Optional group quarters population
-            totals. If not provided, set to None.
         housing_controls (pd.DataFrame | None): Optional housing control totals.
             If not provided, set to None.
         migration_controls (pd.DataFrame | None): Optional migration control
@@ -42,8 +40,6 @@ class InputParser:
             configuration file and sets the estimates_run_id attribute
         _parse_fertility_rates(): Parses the fertility rate controls from the
             configuration file and sets the fertility_rates attribute
-        _parse_gq_controls(): Parses the group quarters population totals from the
-            configuration file and sets the gq_controls attribute
         _parse_housing_controls(): Parses the housing control totals from the
             configuration file and sets the housing_controls attribute
         _parse_migration_controls(): Parses the migration controls mapping from the
@@ -62,7 +58,6 @@ class InputParser:
         self.comments = None
         self.estimates_run_id = None
         self.fertility_rates = None
-        self.gq_controls = None
         self.housing_controls = None
         self.migration_controls = None
         self.mortality_rates = None
@@ -84,7 +79,6 @@ class InputParser:
         self.version = self._config.get("version")
         self.estimates_run_id = self._parse_estimates_run_id()
         self.fertility_rates = self._parse_fertility_rates()
-        self.gq_controls = self._parse_gq_controls()
         self.housing_controls = self._parse_housing_controls()
         self.migration_controls = self._parse_migration_controls()
         self.mortality_rates = self._parse_mortality_rates()
@@ -120,7 +114,6 @@ class InputParser:
                 "type": "dict",
                 "schema": {
                     "fertility_rates": {"type": "string", "nullable": True},
-                    "gq_controls": {"type": "string", "nullable": True},
                     "housing_controls": {"type": "string", "nullable": True},
                     "migration_controls": {"type": "string", "nullable": True},
                     "mortality_rates": {"type": "string", "nullable": True},
@@ -270,67 +263,6 @@ class InputParser:
             )
 
         return fertility_rates[required_cols]
-
-    def _parse_gq_controls(self) -> pd.DataFrame | None:
-        """Parse the group quarters (GQ) controls CSV file from the configuration file."""
-        # Check the GQ controls file exists and is a valid CSV file
-        gq_controls_fp = self._config["csv"].get("gq_controls")
-        if gq_controls_fp is None:
-            return None
-
-        gq_controls_path = pathlib.Path(gq_controls_fp)
-        if not gq_controls_path.is_absolute():
-            gq_controls_path = (
-                pathlib.Path(__file__).resolve().parent.parent / gq_controls_path
-            )
-        try:
-            with open(gq_controls_path, "r") as f:
-                gq_controls = pd.read_csv(f)
-        except FileNotFoundError:
-            raise FileNotFoundError(f"GQ controls file not found: {gq_controls_fp}")
-        except pd.errors.ParserError as e:
-            raise ValueError(f"Error parsing GQ controls CSV file: {e}")
-
-        # Ensure DataFrame contains required columns
-        required_cols = ["year", "gq_mil", "gq_prison", "gq_college"]
-        if not set(required_cols).issubset(gq_controls.columns):
-            raise ValueError(
-                "GQ controls must contain columns: (year, gq_mil, gq_prison, gq_college)"
-            )
-
-        # Ensure no columns contain null values
-        if gq_controls[required_cols].isnull().any().any():
-            raise ValueError("GQ controls contain null values")
-
-        # Check control totals are > 0
-        if (
-            any(gq_controls["gq_mil"] <= 0)
-            or any(gq_controls["gq_prison"] <= 0)
-            or any(gq_controls["gq_college"] <= 0)
-        ):
-            raise ValueError("GQ control totals must be > 0")
-
-        # Check all control totals are integers
-        if not all(
-            pd.api.types.is_integer_dtype(gq_controls[col])
-            for col in ["gq_mil", "gq_prison", "gq_college"]
-        ):
-            raise ValueError("GQ control totals must be integers")
-
-        # Check for duplicate years in GQ controls
-        if gq_controls["year"].duplicated().any():
-            raise ValueError("Duplicate years found in GQ controls")
-
-        # Check that all years in migration controls are post-launch years
-        post_launch_years = range(self.launch_year + 1, self.horizon_year + 1)  # type: ignore
-        if not all(year in post_launch_years for year in gq_controls["year"]):
-            raise ValueError("GQ controls must only contain post-launch years")
-
-        # Check that all post-launch years are present in GQ controls
-        if not all(year in gq_controls["year"].values for year in post_launch_years):
-            raise ValueError("GQ controls must contain all post-launch years")
-
-        return gq_controls[required_cols]
 
     def _parse_housing_controls(self) -> pd.DataFrame | None:
         """Parse the housing controls CSV file from the configuration file."""

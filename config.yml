@@ -4,7 +4,6 @@ configurations:
   estimates_run_id: 240  # Series 16 Estimates 2020-2025
 csv:
   fertility_rates: null
-  gq_controls: null
   housing_controls: null
   migration_controls: null
   mortality_rates: null

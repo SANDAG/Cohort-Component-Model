@@ -1,9 +1,8 @@
 """Methods to increment through the annual cycle."""
 
-from unittest import result
-
 import numpy as np
 import pandas as pd
+import sqlalchemy as sql
 
 import python.utils as utils
 
@@ -252,6 +251,7 @@ def create_newborns(population: pd.DataFrame) -> pd.DataFrame:
 
 
 def increment_population(
+    year: int,
     population: pd.DataFrame,
     rates: dict[str, pd.DataFrame],
 ) -> dict[str, pd.DataFrame]:
@@ -259,6 +259,7 @@ def increment_population(
     increment.
 
     Args:
+        year (int): The current increment year
         population (pd.DataFrame): Population by single year of age, sex, and
             race/ethnicity
         rates (dict): Dictionary containing birth, death, and migration rates
@@ -274,31 +275,31 @@ def increment_population(
     # Deaths are calculated first as Births and Migration depend on the survived population
     # All calculations remove constant group quarters populations
 
-    # Calculate Deaths
-    population = population.merge(
-        right=calculate_deaths(population=population, rate=rates["deaths"]),
-        how="left",
-        on=["age", "sex", "ethnicity"],
+    # Calculate Deaths from the current population
+    deaths = calculate_deaths(population=population, rate=rates["deaths"])
+
+    # Calculate Births from the survived population
+    births = calculate_births(
+        population=population.merge(deaths, how="left", on=["age", "sex", "ethnicity"]),
+        rate=rates["births"],
+    )
+    # Calculate In/Out Migrants from the survived population
+    migrants = calculate_migration(
+        population=population.merge(deaths, how="left", on=["age", "sex", "ethnicity"]),
+        rate=rates["migration"],
     )
 
-    # Calculate Births
-    population = population.merge(
-        right=calculate_births(population=population, rate=rates["births"]),
-        how="left",
-        on=["age", "sex", "ethnicity"],
+    # Combine the components of change into a single DataFrame
+    components = deaths.merge(births, how="left", on=["age", "sex", "ethnicity"]).merge(
+        migrants, how="left", on=["age", "sex", "ethnicity"]
     )
 
-    # Calculate In/Out Migrants
-    population = population.merge(
-        right=calculate_migration(population=population, rate=rates["migration"]),
-        how="left",
-        on=["age", "sex", "ethnicity"],
-    )
-
-    # Create the incremented population and age +1 year
-    # Note this excludes the constant group quarters populations
+    # Merge the current population with the components of change
+    # And create the incremented population aging by one year
+    # Removing the constant group quarters populations
     incremented_population = (
-        population.assign(
+        population.merge(components, how="left", on=["age", "sex", "ethnicity"])
+        .assign(
             non_constant_gq_pop=lambda x: x["pop"]
             - x["gq_mil"]
             - x["gq_prison"]
@@ -313,54 +314,46 @@ def increment_population(
         .reset_index()
     )
 
-    # Get the constant group quarters populations
-    gq_population = population[
-        ["age", "sex", "ethnicity", "gq_mil", "gq_prison", "gq_college"]
-    ]
+    # Get constant group quarters populations
+    # All group quarters excepting "Other" are treated as constants
+    # And can only be changed via future development
+    gq = population[["age", "sex", "ethnicity", "gq_mil", "gq_prison", "gq_college"]]
 
-    # Check if the group quarters controls DataFrame is optionally provided
-    # If so, get and apply controls for the next increment year
-    if utils.GQ_CONTROLS is not None:
-        controls = utils.GQ_CONTROLS.loc[utils.GQ_CONTROLS["year"] == (year + 1)]
-        # Apply the group quarters controls
-        for gq_type in ["gq_mil", "gq_prison", "gq_college"]:
-            gq_adj = gq_population[["age", "sex", "ethnicity", gq_type]]
-            gq_adj[gq_type + "_adj"] = (
+    # Get the future development group quarters for the next increment year
+    with utils.GIS_ENGINE.connect() as connection:
+        with open(utils.SQL_FOLDER / "annual_cycle" / "get_futuredev.sql") as file:
+            futuredev = pd.read_sql_query(
+                sql=sql.text(file.read()),
+                con=connection,
+                params={
+                    "year": year + 1,
+                    "max_year": utils.LAUNCH_YEAR + 10,  # type: ignore
+                },  # type: ignore
+            )
+
+    # Adjust the group quarters populations based on future development
+    for gq_type in ["gq_mil", "gq_prison", "gq_college"]:
+        if futuredev[gq_type].sum() > 0:
+            control = gq[gq_type].sum() + futuredev[gq_type].sum()
+            gq[gq_type + "_adj"] = (
                 utils.integerize_1d(
-                    gq_population[gq_type],
-                    control=controls[gq_type].sum(),
+                    gq[gq_type],
+                    control=control,
                     methodology="weighted_random",
                     generator=generator,
                 )
-                - gq_adj[gq_type]
+                - gq[gq_type]
             )
 
-            # Store adjustments made in the components of change
-            population = population.merge(
-                right=gq_adj[["age", "sex", "ethnicity", gq_type + "_adj"]],
-                on=["age", "sex", "ethnicity"],
-            )
-
-            # Update the group quarters population
-            gq_population = gq_population.merge(
-                right=gq_adj[["age", "sex", "ethnicity", gq_type + "_adj"]],
-                on=["age", "sex", "ethnicity"],
-            )
-
-            gq_population[gq_type] = (
-                gq_population[gq_type + "_adj"] + gq_population[gq_type]
-            )
-
-            gq_population.drop(columns=[gq_type + "_adj"], inplace=True)
-    else:
-        # No adjustments made to constant group quarters populations
-        population[["gq_mil_adj", "gq_prison_adj", "gq_college_adj"]] = 0
+            gq[gq_type] += gq[gq_type + "_adj"]
+        else:
+            gq[gq_type + "_adj"] = 0
 
     # Add the constant group quarters populations back to the incremented population
     # And recalculate the total population field
     incremented_population = (
         incremented_population.merge(
-            right=gq_population, how="left", on=["age", "sex", "ethnicity"]
+            right=gq, how="left", on=["age", "sex", "ethnicity"]
         )
         .assign(
             pop=lambda x: x["non_constant_gq_pop"]
@@ -371,15 +364,25 @@ def increment_population(
         .drop(columns=["non_constant_gq_pop"])
     )
 
+    # Add the adjustments made to the group quarters populations
+    # To the components of change
+    components = components.merge(
+        gq[
+            ["age", "sex", "ethnicity", "gq_mil_adj", "gq_prison_adj", "gq_college_adj"]
+        ],
+        how="left",
+        on=["age", "sex", "ethnicity"],
+    )
+
     # Calculate the newborn population for the next increment
-    newborns = create_newborns(population=population)
+    newborns = create_newborns(population=births)
     incremented_population = pd.concat(
         [newborns.assign(gq_college=0, gq_mil=0, gq_prison=0), incremented_population]
     )
 
     # Return the Components of Change and the incremented Population
     return {
-        "components": population[
+        "components": components[
             [
                 "age",
                 "sex",

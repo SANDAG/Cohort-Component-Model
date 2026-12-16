@@ -117,7 +117,6 @@ VERSION = input_parser.version
 COMMENTS = input_parser.comments
 ESTIMATES_RUN_ID = input_parser.estimates_run_id
 FERTILITY_RATES = input_parser.fertility_rates
-GQ_CONTROLS = input_parser.gq_controls
 HOUSING_CONTROLS = input_parser.housing_controls
 MIGRATION_CONTROLS = input_parser.migration_controls
 MORTALITY_RATES = input_parser.mortality_rates
@@ -129,9 +128,6 @@ logger.info(
 
 if FERTILITY_RATES is not None:
     logger.info("Fertility rates loaded from configuration file")
-
-if GQ_CONTROLS is not None:
-    logger.info("GQ controls loaded from configuration file")
 
 if HOUSING_CONTROLS is not None:
     logger.info("Housing controls loaded from configuration file")
