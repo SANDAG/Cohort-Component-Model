@@ -16,7 +16,6 @@ configurations:
   estimates_run_id: 240  # Series 16 Estimates 2020-2025
 csv:
   fertility_rates: null  # optional csv with columns: (year, age, sex, race, rate_birth)
-  gq_controls: null  # optional csv with columns: (year, gq_mil, gq_prison, gq_college)
   housing_controls: null  # optional csv with columns: (year, hh_mh, hs_mh, hh_mf_pct, hh_sf_pct, vr_mf, vr_sf)
   migration_controls: null  # optional csv with columns: (year,ins,outs)
   mortality_rates: null  # optional csv with columns: (year, age, sex, race, rate_death)
@@ -37,17 +36,6 @@ year,age,sex,ethnicity,rate_birth
 2027,30,Female,"Hispanic",0.09667108
 ...
 2050,44,Female,"Non-Hispanic, White",0.01539245
-```
-
-### Group Quarters Controls File Format
-If group quarters controls are provided, the CSV should include one row per year post-launch year with all values > 0:
-
-```csv
-year,gq_mil,gq_prison,gq_college
-2026,34505,10708,40299
-2027,36789,10708,45682
-...
-2050,36789,11231,52430
 ```
 
 ### Housing Controls File Format
