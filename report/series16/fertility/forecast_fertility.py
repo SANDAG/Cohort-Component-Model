@@ -13,14 +13,6 @@ import python.input_modules.launch_year as launch_year
 
 def get_fertility_rates(year: int) -> pd.DataFrame:
     """Calculate single-year-of-age fertility rates for a given year."""
-    population = None
-    if year >= 2022:
-        launch_inputs = launch_year._get_launch_inputs(year)
-        launch_year._validate_launch_inputs(launch_inputs)
-
-        population = launch_year._create_launch_outputs(launch_inputs)
-        launch_year._validate_launch_outputs(population)
-
     fertility_inputs = birth_rates._get_fertility_inputs(year)
     birth_rates._validate_fertility_inputs(fertility_inputs["fertility_inputs"])
 
@@ -281,7 +273,7 @@ def generate_fertility_forecast(
             ]
             for increment in increments:
                 result = constant_rates.assign(year=increment, ethnicity=ethnicity)[
-                    ["year", "age", "sex", "ethnicity", "rate_birth"]
+                    ["year", "age", "ethnicity", "rate_birth"]
                 ]
                 forecasts.append(result)
             continue

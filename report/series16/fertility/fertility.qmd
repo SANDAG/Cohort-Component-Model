@@ -38,11 +38,11 @@ We build the historical time series for forecasting using the functions defined 
 
 Fertility rates draw on historical fertility data for San Diego County, disaggregated by age and race/ethnicity for females aged 15-44 to capture the primary childbearing ages. CDC WONDER publishes fertility rates in five-year age groups, which are applied uniformly to every single year of age within each group, producing the single-year-of-age rates that serve as inputs to our model (see @sec-damped-lee-carter-model). See [wiki/Birth-Rates.md](Birth-Rates.md) for the full data source descriptions, the county/state/national substitution hierarchy, and the methodology used to reconcile different data sources. 
 
-CDC WONDER fertility data is available for the years 2010-2019 and 2020-2025, with each year of data shown representing a five-year moving average of the four preceding years plus the current. The total fertility rates (TFR) for the years 2010-2025 are presented below. We useTFR as the comparison metric because it provides a summary statistic we can easily use to evaluate the forecasts across different scenarios and race/ethnicity groups. However, for forecasting fertility rates, we restrict our training data to 2020-2025 to ensure consistency with the updated race and ethnicity classifications. 
+CDC WONDER fertility data is available for the years 2011-2019 and 2020-2025, with each year of data shown representing a five-year moving average of the four preceding years plus the current. The total fertility rates (TFR) for the years 2010-2025 are presented below. We useTFR as the comparison metric because it provides a summary statistic we can easily use to evaluate the forecasts across different scenarios and race/ethnicity groups. However, for forecasting fertility rates, we restrict our training data to 2020-2025 to ensure consistency with the updated race and ethnicity classifications. 
 
-After 2015, the CDC WONDER fertility database expanded its race and ethnicity classifications from five categories to seven categories. Because Two or More Races and Hawaiian or Pacific Islander do not exist as separate categories prior to 2016, extending the series back in time would require proxying these two categories using the product's all-races, non-Hispanic birth data and giving both identical rates that reflect the overall non-Hispanic population rather than group-specific fertility. As a result of this change in classification, the fertility database provided a bridged race category, which maintained the five category format, up until 2020. As such, we rely on the original five categories from 2010 to 2015, the bridged race categories for the years 2016 to 2020, and then use the seven-category classification for the years 2020 and onward.
+After 2015, the CDC WONDER fertility database expanded its race and ethnicity classifications from five categories to seven categories, but continued releasing the original five categories up until 2019. Because Two or More Races and Hawaiian or Pacific Islander do not exist as separate categories prior to 2020, extending the series back in time would require proxying these two categories using the product's all-races, non-Hispanic birth data and giving both identical rates that reflect the overall non-Hispanic population rather than group-specific fertility. As such, we rely on the original five categories from 2011 to 2019 and then use the seven-category classification for the years 2020 and onward.
 
-We also considered using 2010 to 2016, but found that this period is not representative of the true fertility rates for Hawaiian or Pacific Islander and Two or More Races. As a result, we focus on the 2020-2025 period, which lets us use true group-specific rates for all seven race and ethnicity classifications without proxying.
+We also considered using 2010 to 2019, but found that this period is not representative of the true fertility rates for Hawaiian or Pacific Islander and Two or More Races. As a result, we focus on the 2020-2025 period, which lets us use true group-specific rates for all seven race and ethnicity classifications without proxying.
 
 ### Historical TFR {#sec-historical-tfr}
 
@@ -50,7 +50,7 @@ First we present the observed TFR for each age group and race/ethnicity group ba
 
 ```{python}
 #| output: false
-historical_fertility = forecast_fertility.get_historical_fertility([2010, 2015, 2020, 2025])
+historical_fertility = forecast_fertility.get_historical_fertility([2011, 2012, 2013, 2014, 2015, 2016, 2017, 2018, 2019,2020, 2021, 2022, 2023, 2024, 2025])
 tfr = forecast_fertility.calculate_total_fertility_rate(historical_fertility)
 ```
 
@@ -60,10 +60,10 @@ forecast_fertility.fertility_chart(tfr)
 ```
 
 ```{python}
-forecast_fertility.fertility_table(tfr, [2010, 2015, 2020, 2025])
+forecast_fertility.fertility_table(tfr, [2011, 2015, 2020, 2025])
 ```
 
-Historical TFR is shown for 2010 to 2025. TFR values change noticeably at 2015 and 2020 for all race/ethnicity groups, reflecting the change in race/ethnicity classifications described in @sec-historical-fertility and not a shift in underlying fertility. Before 2016, Hawaiian or Pacific Islander and Two or More Races do not exist as separate categories, so both are assigned the same non-Hispanic, all-races rates and show identical values. From 2016 to 2019, each of the seven groups has its own group-specific rates derived from the bridged race category. From 2020 onward, the seven-category classification is used consistently. Thus, the historical TFR values before 2016 for these groups should be interpreted with caution as race definitions have changed since.
+Historical TFR is shown for 2011 to 2025. TFR values change noticeably after 2019 for all race/ethnicity groups, reflecting the change in race/ethnicity classifications described in @sec-historical-fertility and not a shift in underlying fertility. Before 2019, Hawaiian or Pacific Islander and Two or More Races do not exist as separate categories, so both are assigned the same non-Hispanic, all-races rates and show identical values. From 2020 onward, the seven-category classification is used consistently. Thus, the historical TFR values before 2020 for these groups should be interpreted with caution as race definitions have changed since.
 
 Honing in on 2020 to 2025, Hispanic had the highest TFR followed by Black, Hawaiian or Pacific Islander, White, American Indian or Alaska Native, Two or More Races, and lastly Asian. 
 
@@ -136,7 +136,7 @@ As the Constant scenario holds the last observed TFR fixed, the TFR rankings amo
 
 ### Moderated Trend
 
-The Moderated Momentum scenario applies our custom Lee-Carter model with a damping value of `phi = 0.8`, which was identified as the optimal damping value in our paper for capturing recent fertility trends while avoiding overfitting. 
+The Moderated Momentum scenario applies our custom Lee-Carter model with a damping value of `phi = 0.8`, which was identified as the optimal damping value in our paper for capturing recent mortality trends, now applied to fertility, while avoiding overfitting. 
 
 ```{python}
 #| output: false
