@@ -1,0 +1,238 @@
+---
+title: "Fertility Forecasting"
+subtitle: "From Historical Fertility Rates to Forecasted Trends"
+format:
+  html:
+    code-fold: true
+    toc: true
+    number-sections: true
+    embed-resources: true
+jupyter: python3
+---
+
+```{python}
+#| output: false
+import pandas as pd
+
+import python.utils as utils
+
+import report.series16.fertility.forecast_fertility as forecast_fertility
+
+training_years = [2020, 2021,2022, 2023, 2024, 2025]
+training_rates = forecast_fertility.get_historical_fertility(training_years)
+increments = list(range(utils.LAUNCH_YEAR, utils.HORIZON_YEAR + 1))
+```
+
+Fertility rates are a vital input to the Cohort Component Model, which is used to project the region's population and households and inform the development of the Regional Forecast and Sustainable Communities Strategy. This report documents the process and rationale used to build historical fertility rate series for San Diego County and to forecast fertility trends derived from those rates. These forecasts are pivotal for accurately projecting the population and household dynamics of San Diego County, which in turn informs regional planning and policy decisions.
+
+Fertility rates are forecast under three scenarios, described further in @sec-forecast-scenarios.
+
+1.  **Constant** scenario: Assumes fertility rates remain fixed at their last observed value throughout the forecast period, serving as a baseline against which the other scenarios can be compared.
+2.  **Moderated Trend** scenario: Continues the observed historical fertility trend using our custom Lee-Carter model with strong damping (`phi = 0.8`) applied, preventing large deviations from recent years.
+3.  **Extended Momentum** scenario: Applies a custom Lee-Carter model with group-specific damping. Race/ethnicity groups with more stable historical trends use minimal damping (`phi = 0.95`) so their trends continue further into the forecast, while groups with more volatile trends use stronger damping (`phi = 0.8`) to limit large deviations from recent years. 
+4.  **Department of Finance Forecast**: Showcases the fertility projections provided by the California Department of Finance (DOF), which serve as an external benchmark for evaluating our model-based forecasts.
+
+## Historical Fertility {#sec-historical-fertility}
+
+We build the historical time series for forecasting using the functions defined in `python/input_modules/birth_rates.py`. Code has been provided in `report/series16/fertility/forecast_fertility.py` to facilitate the construction of historical fertility rates.
+
+Fertility rates draw on historical fertility data for San Diego County, disaggregated by age and race/ethnicity for females aged 15-44 to capture the primary childbearing ages. CDC WONDER publishes fertility rates in five-year age groups, which are applied uniformly to every single year of age within each group, producing the single-year-of-age rates that serve as inputs to our model (see @sec-damped-lee-carter-model). See [wiki/Birth-Rates.md](Birth-Rates.md) for the full data source descriptions, the county/state/national substitution hierarchy, and the methodology used to reconcile different data sources. 
+
+CDC WONDER fertility data is available for the years 2010-2019 and 2020-2025, with each year of data shown representing a five-year moving average of the four preceding years plus the current. The total fertility rates (TFR) for the years 2010-2025 are presented below. We useTFR as the comparison metric because it provides a summary statistic we can easily use to evaluate the forecasts across different scenarios and race/ethnicity groups. However, for forecasting fertility rates, we restrict our training data to 2020-2025 to ensure consistency with the updated race and ethnicity classifications. 
+
+After 2015, the CDC WONDER fertility database expanded its race and ethnicity classifications from five categories to seven categories. Because Two or More Races and Hawaiian or Pacific Islander do not exist as separate categories prior to 2016, extending the series back in time would require proxying these two categories using the product's all-races, non-Hispanic birth data and giving both identical rates that reflect the overall non-Hispanic population rather than group-specific fertility. As a result of this change in classification, the fertility database provided a bridged race category, which maintained the five category format, up until 2020. As such, we rely on the original five categories from 2010 to 2015, the bridged race categories for the years 2016 to 2020, and then use the seven-category classification for the years 2020 and onward.
+
+We also considered using 2010 to 2016, but found that this period is not representative of the true fertility rates for Hawaiian or Pacific Islander and Two or More Races. As a result, we focus on the 2020-2025 period, which lets us use true group-specific rates for all seven race and ethnicity classifications without proxying.
+
+### Historical TFR {#sec-historical-tfr}
+
+First we present the observed TFR for each age group and race/ethnicity group based on historical fertility data. This serves as a reference point for evaluating the forecast scenarios mentioned later on in this report.
+
+```{python}
+#| output: false
+historical_fertility = forecast_fertility.get_historical_fertility([2010, 2015, 2020, 2025])
+tfr = forecast_fertility.calculate_total_fertility_rate(historical_fertility)
+```
+
+**Historical Fertility Rates**
+```{python}
+forecast_fertility.fertility_chart(tfr)
+```
+
+```{python}
+forecast_fertility.fertility_table(tfr, [2010, 2015, 2020, 2025])
+```
+
+Historical TFR is shown for 2010 to 2025. TFR values change noticeably at 2015 and 2020 for all race/ethnicity groups, reflecting the change in race/ethnicity classifications described in @sec-historical-fertility and not a shift in underlying fertility. Before 2016, Hawaiian or Pacific Islander and Two or More Races do not exist as separate categories, so both are assigned the same non-Hispanic, all-races rates and show identical values. From 2016 to 2019, each of the seven groups has its own group-specific rates derived from the bridged race category. From 2020 onward, the seven-category classification is used consistently. Thus, the historical TFR values before 2016 for these groups should be interpreted with caution as race definitions have changed since.
+
+Honing in on 2020 to 2025, Hispanic had the highest TFR followed by Black, Hawaiian or Pacific Islander, White, American Indian or Alaska Native, Two or More Races, and lastly Asian. 
+
+## Methodology for Forecasting Fertility Rates
+
+With historical fertility rates for 2020 to 2025 in hand, we forecast future fertility rates under the first three forecast scenarios introduced above: a constant-rate baseline and two damped Lee-Carter model variants. Each methodology is described in further detail in the following sub-sections.
+
+### Constant-Rate Baseline
+
+One simple approach to forecasting is to hold rates constant, using the last year of data available and applying those rates to future years. Although constant rates provide a useful baseline for forecasting, they fail to account for historical fertility trends and demographic changes that may influence future fertility patterns. As constant rates assume fertility will never change, the resulting forecasts could overstate or understate future births and, consequently, the future population.
+
+### Damped Lee-Carter Model {#sec-damped-lee-carter-model}
+
+Rather than using a constant forecast, we forecast fertility rates using a **Lee-Carter Model**, a cornerstone of demographic and actuarial analysis and one of the most widely used statistical frameworks for forecasting mortality rates given its forecasting success and robustness. While originally developed for mortality, the Lee-Carter Model can be adapted to fertility forecasting by modeling age-specific fertility rates over time. As such, original mentions of mortality within this model should be interpreted to refer to fertility when applied in this context.
+
+The Lee-Carter Model assumes that the logarithm of the mortality rate at a given age and time can be represented as the sum of three components: an average age-specific pattern of mortality, a time-varying mortality index, and an age-specific sensitivity to the time index. Mathematically, the Lee-Carter Model can be expressed as:
+
+$$ \ln(m_{x,t}) = \alpha_x + \beta_x \kappa_t + \epsilon_{x,t} $$
+
+Where:
+
+-   $m_{x,t}$ is the mortality rate at age $x$ and time $t$
+-   $\alpha_x$ is the average age-specific pattern of mortality
+-   $\beta_x$ is the age-specific sensitivity to the time index
+-   $\kappa_t$ is the time-varying mortality index
+-   $\epsilon_{x,t}$ is the error term capturing deviations from the model
+
+As demonstrated in our paper, "Evaluating Mortality Forecasting Models in San Diego County" (currently under peer review at Population Research and Policy Review; a draft is available upon request), damping the time-varying mortality index improves forecast accuracy.
+
+Damping involves applying a factor that exponentially decays trends in mortality rates over the forecast horizon. Damping was chosen given the background research and conclusion that it produced higher accuracy under shorter fitting period conditions with long forecast horizons, avoiding naïvely carrying short-term observed trends decades into the future. As such, we use a "damped" version of the Lee-Carter model that gradually weakens the trend over the forecast period, so recent changes aren't assumed to continue at the same pace forever. We refer to this version as our custom Lee-Carter model. Our custom implementation can be found in `report/series16/fertility/forecast_fertility.py`. 
+
+The Lee-Carter time-varying mortality index $\kappa_t$ is projected forward using a damped trend:
+
+$$ \kappa_{T+n} = \kappa_{T} + \text{drift} \sum_{i=1}^{n} \phi^{i} \tag{1} $$
+
+Where:
+
+-   $\kappa_{T+n}$ is the projected time index $n$ years beyond the last observed year $T$
+-   $\kappa_{T}$ is the time index value in the last observed year
+-   $\text{drift}$ is the estimated average year-over-year change in $\kappa_t$ over the historical period
+-   $\phi$ is the damping parameter controlling the strength of the damping effect
+-   $n$ is the number of years into the forecast
+
+Typically, values of the damping parameter (`phi`) range between 0.8 and 0.98, with higher values indicating less damping and greater adherence to the historical trend over time while lower values indicate stronger damping and more conservative projections. See [Hyndman and Athanasopoulos (2018)](https://otexts.com/fpp3/exponential-smoothing.html#damped-trend-methods) for further background on damped trend methods.
+
+Per the findings in our paper "Evaluating Mortality Forecasting Models in San Diego County", a damping value of 0.8 performs the best for capturing recent trends in mortality while avoiding overfitting in conjunction with our custom Lee-Carter model. In addition to our constant model forecast and our 0.8 damped Lee-Carter model (`moderated` scenario), we also evaluated a custom blended damped Lee-Carter model (`extended` scenario) to emulate a scenario in which certain race/ethnicities' historical trends are carried forward with minimal to strong damping.
+
+The resulting forecasts provide predicted fertility rates for each age and race/ethnicity group for 2026 to 2050. These forecasts can be used to generate an input file, as described in [the wiki](https://github.com/SANDAG/Cohort-Component-Model/wiki/Birth-Rates#forecasted-fertility-rates-optional) and [README](https://github.com/SANDAG/Cohort-Component-Model/blob/main/README.md#fertility-rates-file-format), which can then be referenced in the `config.yml` file to assert fertility rates for forecasting years.
+
+## Forecast Scenarios {#sec-forecast-scenarios}
+
+The forecasted TFRs for each age and race/ethnicity from 2026 to 2050 are presented below for each of the three model-based forecast scenarios. These values, aside from the constant model, are derived from the custom Lee-Carter model and reflect the expected trends based on historical data. The DOF scenario is included as the fourth scenario for comparison purposes.
+
+### Constant
+    
+The Constant scenario holds TFR fixed at the launch year throughout the forecast period, producing a flat baseline TFR trajectory for each race/ethnicity group.
+
+```{python}
+#| output: false
+baseline_forecast = forecast_fertility.get_baseline_forecast(run_id=20)
+tfr_baseline = forecast_fertility.calculate_total_fertility_rate(baseline_forecast)
+```
+
+**Constant TFR**
+```{python}
+forecast_fertility.fertility_table(tfr_baseline, [2025])
+```
+
+As the Constant scenario holds the last observed TFR fixed, the TFR rankings among race/ethnicity groups remain unchanged throughout the forecast period, reflecting the historical patterns observed in @sec-historical-tfr.
+
+### Moderated Trend
+
+The Moderated Momentum scenario applies our custom Lee-Carter model with a damping value of `phi = 0.8`, which was identified as the optimal damping value in our paper for capturing recent fertility trends while avoiding overfitting. 
+
+```{python}
+#| output: false
+moderated_forecast = forecast_fertility.generate_fertility_forecast(
+    rates=training_rates,
+    increments=increments,
+    phi=0.8,
+    output_path=f"{utils.OUTPUT_FOLDER}/fertility_forecast_moderated.csv",
+)
+tfr_moderated = forecast_fertility.calculate_total_fertility_rate(moderated_forecast)
+```
+
+**Forecasted TFR**
+
+```{python}
+forecast_fertility.fertility_chart(tfr_moderated)
+```
+
+```{python}
+forecast_fertility.fertility_table(tfr_moderated, [2025, 2035, 2050])
+```
+
+The Moderated Momentum scenario applies a single strong damping value (`phi = 0.8`) to every group, producing modest changes from the Constant scenario that level off earlier. As of 2050, all race/ethnicities maintain their ranking in the Constant scenario. Because damping gradually weakens the influence of the historical trend, most race/ethnicity groups' TFR projections level off by the mid-2030s rather than continuing to rise or fall indefinitely. 
+
+### Extended Momentum
+    
+The Extended Momentum Trend applies a custom blend of our damped Lee-Carter model with minimal and strong damping (`phi = 0.95 or phi = 0.8`) for certain race/ethnicities to prevent excessive deviations from historical fertility trends.
+
+```{python}
+#| output: false
+phi = {
+    "Hispanic": 0.95,
+    "Non-Hispanic, American Indian or Alaska Native": 0.95,
+    "Non-Hispanic, Asian": 0.8,  
+    "Non-Hispanic, Black": 0.95,
+    "Non-Hispanic, Hawaiian or Pacific Islander": 0.95,
+    "Non-Hispanic, Two or More Races": 0.8, 
+    "Non-Hispanic, White": 0.8,
+}
+
+extended_forecast = forecast_fertility.generate_fertility_forecast(
+    rates=training_rates,
+    increments=increments,
+    phi=phi,
+    output_path=f"{utils.OUTPUT_FOLDER}/fertility_forecast_extended.csv"
+)
+tfr_extended = forecast_fertility.calculate_total_fertility_rate(extended_forecast)
+```
+
+**Forecasted TFR**
+
+```{python}
+forecast_fertility.fertility_chart(tfr_extended)
+```
+
+```{python}
+forecast_fertility.fertility_table(tfr_extended, [2025, 2035, 2050])
+```
+
+The Extended Momentum scenario demonstrates a custom blend of minimal and strong damping on fertility trends, applying a different damping value to each race/ethnicity group. As mentioned earlier and in our paper, `phi=0.8` reflects our choice of stronger damping and is used as the baseline for groups with more volatile historical fertility trends, while `phi=0.95` is applied to groups with more stable historical trends to allow their patterns to carry through the forecast, providing both ends of the recommended range. We opted for `phi=0.95` rather than `phi=0.98` as it provides a balance between allowing historical trends to influence the forecast while avoiding unrealistic and exaggerated fluctuations that can be seen in `phi=0.98`, ensuring that the projections remain both realistic and consistent with observed historical patterns.
+
+Asian, Two or More Races, and White fertility rates are damped more heavily (`phi=0.8`) to prevent overreaction to historical fluctuations while all other race/ethnicities are damped less (`phi=0.95`) to allow their historical trends to carry through the forecast. All race/ethnicities demonstrated decreasing TFRs over time except for Black which was the sole increasing group.
+
+For 2050, Black has the highest projected TFR among all race/ethnicity groups, followed by Hispanic, Hawaiian or Pacific Islander, White, Two or More Races, Asian, and lastly American Indian or Alaska Native. With all race/ethnicities except for Asian, Two or More Races, and White being minimally damped, the projections reflect a more natural approach to future TFR for the majority of groups.
+
+### Department of Finance Forecast
+
+The DOF releases historical and projected TFRs for California from 2000 to 2050 as part of their [P-Births Report](https://dof.ca.gov/media/docs/forecasting/Demographics/projections/PB_Births_Report.xlsx).
+
+```{python}
+tfr_sources = pd.concat(
+    [
+        forecast_fertility.get_dof_fertility_forecast().assign(
+            source="Department of Finance (California)"
+        ),
+        tfr_moderated.groupby("year", as_index=False)["Total Fertility Rate"].mean().assign(source="Moderated Trend"),
+        tfr_extended.groupby("year", as_index=False)["Total Fertility Rate"].mean().assign(source="Extended Momentum"),
+    ],
+    ignore_index=True,
+).loc[lambda x: x["year"] >= tfr_moderated["year"].min()]  
+```
+
+**Forecasted TFR**
+
+```{python}
+forecast_fertility.fertility_chart(tfr_sources, color="source", title="Total Fertility Rate by Source")
+```
+
+```{python}
+forecast_fertility.fertility_table(tfr_sources, index="source", years=[2025, 2035, 2050])
+```
+
+The DOF forecast provides an official projection of TFRs in California, which are used to compare against the Moderated and Extended Momentum scenarios presented here. The DOF forecast showcases a general decline in TFR with a small increase in 2035 before an eventual decrease towards 2050. In comparison, our Moderated Trend scenario exhibits a smoother trajectory with less pronounced fluctuations, reflecting the damping applied to historical trends. On the other hand, the Extended Momentum scenario follows a more dynamic path, capturing historical momentum with less damping and resulting in more pronounced variations over time. 
+
+The DOF forecast covers the State of California, while the Moderated Trend and Extended Momentum scenarios cover San Diego County. The county TFR shown here is also a simple average of the race/ethnicity group TFRs rather than a population-weighted figure. Because of these differences in geography and method, the levels of the three series should not be compared directly. The comparison is most useful for the direction of change, with all three series declining over the forecast period.
+
+## Outputs
+
+Two sets of fertility forecast scenarios have been generated: Moderated and Extended Momentum. The Moderated and Extended Momentum scenarios are written out to CSV files in the output folder (`output/fertility_forecast_moderated.csv` and `output/fertility_forecast_extended.csv`) for use in asserting forecasted fertility rates in future Cohort Component Model runs. See the README section on [Configuration File Settings](https://github.com/SANDAG/Cohort-Component-Model#configuration-file-settings) for further instruction on how to utilize these files.
