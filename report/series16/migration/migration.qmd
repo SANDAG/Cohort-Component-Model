@@ -529,7 +529,7 @@ Five sets of migration forecast scenarios have been generated: Series 15, DOF, H
 ```{python}
 # Write out the scenarios to CSV files to use as Migration Module control files
 for scenario, df in scenarios.items():
-    if scenario in ["series15", "dof", "historical_average", "extended_momentum", "gradual_acceleration"]:
+    if scenario in ["series15", "dof", "historical", "extended_momentum", "gradual_acceleration"]:
         forecast_migration.output_control_file(ccm_run_id=ccm_run_id, forecast=df, fn=f"migration_controls_{scenario}")
     else:
         continue
