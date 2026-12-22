@@ -339,11 +339,12 @@ def output_control_file(ccm_run_id: int, forecast: pd.DataFrame, fn: str) -> Non
             )
 
     # Check that both the forecast and baseline ins/outs contain identical sets of years
-    forecast_years = set(range(utils.LAUNCH_YEAR + 1, utils.HORIZON_YEAR))
+    expected_years = set(range(utils.LAUNCH_YEAR + 1, utils.HORIZON_YEAR))
+    forecast_years = set(forecast["year"])
     ins_outs_years = set(ins_outs["year"])
-    if forecast_years != ins_outs_years:
-        missing_years = forecast_years - ins_outs_years
-        extra_years = ins_outs_years - forecast_years
+    if forecast_years != expected_years or ins_outs_years != expected_years:
+        missing_years = expected_years - (forecast_years & ins_outs_years)
+        extra_years = (forecast_years | ins_outs_years) - expected_years
         raise ValueError(
             f"Mismatch in years between forecast and baseline ins/outs. "
             f"Missing years: {missing_years}, Extra years: {extra_years}"
