@@ -8,7 +8,6 @@ import sqlalchemy as sql
 import python.utils as utils
 
 import python.input_modules.birth_rates as birth_rates
-import python.input_modules.launch_year as launch_year
 
 
 def get_fertility_rates(year: int) -> pd.DataFrame:
