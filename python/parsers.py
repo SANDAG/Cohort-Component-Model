@@ -404,7 +404,10 @@ class InputParser:
             raise ValueError("Duplicate years found in migration controls")
 
         # Check that all years in migration controls are post-launch years
-        post_launch_years = range(self.launch_year + 1, self.horizon_year + 1)  # type: ignore
+        # Note that the horizon year is excluded as components of change
+        # Apply within each year to the subsequent increment in the model
+        # There is no increment post-horizon year so no components of change are calculated
+        post_launch_years = range(self.launch_year + 1, self.horizon_year)  # type: ignore
         if not all(year in post_launch_years for year in migration_controls["year"]):
             raise ValueError("Migration controls must only contain post-launch years")
 
