@@ -1,0 +1,536 @@
+---
+title: "Migration Scenarios"
+subtitle: "Foreign, Domestic, and Net Migration"
+format:
+  html:
+    code-fold: true
+    toc: true
+    number-sections: true
+    embed-resources: true
+jupyter: python3
+---
+
+```{python}
+#| output: false
+import pandas as pd
+import plotly.express as px
+
+import python.utils as utils
+import report.series16.migration.forecast_migration as forecast_migration
+
+ccm_run_id = 18  # constant rates forecast
+
+historical_data = forecast_migration.get_historical_data()
+
+scenarios = {
+    "baseline": forecast_migration.get_baseline_forecast(ccm_run_id),
+    "census_share": forecast_migration.get_census_share_forecast(),
+    "vacancy_rate": forecast_migration.get_vacancy_rate_forecasts(ccm_run_id=ccm_run_id),
+    "dof": forecast_migration.get_dof_forecast(),
+    "historical": forecast_migration.get_historical_forecast(),
+    "series15": forecast_migration.get_series15_forecast(),
+}
+
+# Combine the high immigration census share and extended momentum vacancy rate scenario
+scenarios["extended_momentum"] = (
+    scenarios["census_share"].merge(scenarios["vacancy_rate"], on="year", how="inner", validate="1:1")
+    .rename(
+        columns={"net_foreign_high": "net_foreign", "extended_momentum": "net_domestic"}
+    )
+    .assign(net_migration=lambda df: df["net_foreign"] + df["net_domestic"])[
+        ["year", "net_migration", "net_foreign", "net_domestic"]
+    ]
+)
+
+# Combine the main series census share and series 15 vacancy rate scenario
+scenarios["gradual_acceleration"] = (
+    scenarios["census_share"].merge(scenarios["vacancy_rate"], on="year", how="inner", validate="1:1")
+    .rename(
+        columns={"net_foreign_high": "net_foreign", "series15": "net_domestic"}
+    )
+    .assign(net_migration=lambda df: df["net_foreign"] + df["net_domestic"])[
+        ["year", "net_migration", "net_foreign", "net_domestic"]
+    ]
+)
+```
+
+The Regional Cohort Component Model used by the San Diego Association of Governments (SANDAG) relies on the cohort component method (CCM), a widely used approach in population projection that applies the fundamental demographic equation to forecast population changes over time, accounting for births, deaths, and migration.
+
+$$
+P_{t+k} = P_{t} + \sum_{t}^{t+k} Births - \sum_{t}^{t+k} Deaths + \sum_{t}^{t+k} Net Migration \tag{1}
+$$
+
+Where Net Migration can be conceptualized as the sum of net international migration and net domestic migration. For the purposes of this document, net international migration refers to the net movement of people between San Diego County and other countries, while net domestic migration refers to the net movement of people between San Diego County and other regions within the United States.
+
+SANDAG's implemention of the cohort component model solely focuses on net migration as the sum of net international and net domestic migration, without further disaggregation into specific migration flows. While this approach simplifies the modeling process, it is important to recognize that international and domestic migration patterns exhibit separate and distinct dynamics that must be considered independently when developing population projections.
+
+SANDAG is exploring six potential scenarios for net migration described below. Taking into account the distinct dynamics of international and domestic migration, these scenarios aim to capture a range of possible future net migration outcomes for San Diego County.
+
+1. Baseline scenario: Assumes launch year migration rates continue unchanged into the future, serving as a reference point against which other scenarios can be compared. While launch year rates remain constant, they are applied to a changing population structure, resulting in varying absolute numbers of net migrants as the forecast moves forward in time. See the Wikipedia page on [Migration Rates](https://github.com/SANDAG/Cohort-Component-Model/wiki/Migration-Rates) for more information.
+
+2. Series 15 scenario: The net migration totals used in SANDAG's Series 15 Regional Growth forecast are asserted as-is, serving as an alternative projection based on historical assumptions and trends embedded in the Series 15 forecast. For more information, refer to [Appendix F of SANDAG's 2025 Regional Plan](https://www.sandag.org/-/media/SANDAG/Documents/PDF/planning/2025-regional-plan/chapters-and-appendices/2025-regional-plan-appendix-f.pdf).
+
+3. California Department of Finance scenario: The State of California Department of Finance (DOF) Demographic Research Units (DRU) produces official population projections for the state and its counties, including San Diego County. This scenario uses the net migration projections provided by the DOF, offering an alternative perspective based on state-level demographic assumptions and trends. For more information, refer to the [California Department of Finance Population Projections](https://dof.ca.gov/forecasting/demographics/projections/).
+
+4. Historical Average scenario: This scenario calculates net migration based on the historical average of past migration trends for San Diego County from 1991-2025. This approach aims to provide a projection grounded in observed migration patterns rather than assumptions about future changes.
+
+5. Extended Momentum scenario: This scenario uses the high immigration scenario from the United States Census Bureau national population projections as a basis for estimates future foreign net migration along with the "Extended Momentum" gross vacancy rate scenario to estimate future domestic net migration. This scenario provides an aggressive projection of net migration for San Diego County, reflecting both high international inflows and elevated domestic in-migration driven by housing market dynamics.
+
+6. Gradual Acceleration scenario: This scenario assumes an increase in net migration over time, using the high immigration series from the United States Census Bureau national population projections as a basis for estimating future foreign net migration paired with the "Series 15" gross vacancy rate scenario to estimate future domestic net migration. This scenario provides a moderate projection of net migration for San Diego County, reflecting a gradual increase in net domestic migration over the forecast horizon as housing market conditions evolve.
+
+# Historical Trends
+
+The DOF provides official population estimates of the state, counties and cities produced by the Demographic Research Unit for state planning and budgeting with the most recent releases available at [California Department of Finance Estimates](https://dof.ca.gov/forecasting/demographics/estimates/). Specifically, the E-6 product offers estimates of historical net foreign, net domestic, and total net migration for each county, including San Diego County, allowing for an analysis of past migration trends and patterns for 1991-2025. While data prior to 1991 is available, it does not differentiate between net foreign and net domestic migration, limiting its usefulness for detailed historical analysis of migration components.
+
+```{python}
+#| echo: false
+#| fig-cap: "Figure 1: Net Migration for San Diego County"
+(
+    px.line(
+        historical_data.melt(
+            id_vars="year",
+            value_vars=["net_migration", "net_foreign", "net_domestic"],
+            var_name="metric",
+            value_name="value"
+        ),
+        x="year",
+        y="value",
+        range_y=[-45000, 45000],
+        range_x=[1990, 2027],
+        color="metric",
+        labels={
+            "year": "",
+            "metric": "",
+            "value": "",
+        },
+    )
+    .update_layout(
+        title=dict(y=0.99, yanchor="top", yref="container"),
+        legend=dict(
+            orientation="h",
+            yref="container",
+            yanchor="bottom",
+            xanchor="center",
+            x=0.5,
+        ),
+        plot_bgcolor='white',
+        paper_bgcolor='white'
+    )
+    .add_hline(y=0, line_dash="dash", line_color="black")
+    .update_xaxes(dtick=5)
+)
+```
+
+Net migration is the most volatile component of change in the fundamental demographic equation. Additionally, within net migration, the component that reflects the most volatility has, historically, been net domestic migration. However, foreign migration has seen more volatility in recent years. For example, in 2020 there was a substantial dip in international migration during the COVID-19 health emergency. Levels rebounded to peak in 2024 before falling rapidly again in 2025.
+
+# Components of Net Migration
+
+Each of the five forecast scenarios provides a different projection for net migration. Underpinning each scenario are assumptions about both foreign and domestic migration patterns and how they may evolve over time.
+
+## Net Foreign Migration
+
+### Historical Average
+
+Net foreign migration in San Diego County has historically been more stable compared to domestic migration, with fluctuations largely influenced by global events and federal immigration policy. A historical average provides a useful benchmark for understanding typical levels of foreign migration over time.
+
+```{python}
+#| echo: false
+# Get the historical average for net foreign migration
+# For 2020-2025, 2015-2025, 2010-2025, 2005-2025, 2000-2025, 1995-2025, and 1991-2025
+net_foreign_avg = {}
+for start_year in [1991, 1995, 2000, 2005, 2010, 2015, 2020]:
+    net_foreign_avg[f"{start_year}-2025"] = round(historical_data.loc[
+        (historical_data["year"] >= start_year) & (historical_data["year"] <= 2025),
+        "net_foreign"
+    ].mean(), 0).astype(int)
+
+# Make a DataFrame for easier display
+net_foreign_avg_df = pd.DataFrame(list(net_foreign_avg.items()), columns=["Time Period", "Avg. Net Foreign"])
+net_foreign_avg_df
+```
+
+For the purposes of this analysis, the entirety of the 1991-2025 period is considered in the **Historical Average scenario** to provide a comprehensive view of historical net foreign migration trends.
+
+### As a Share of National Net International Migration
+
+The United States Census Bureau publishes [National Population Projections](https://www.census.gov/programs-surveys/popproj.html) on an irregular basis, providing projections of future population growth for the United States. The most recent projections at this time, the 2023 National Population Projections, provide a forecast of net international migration at the national level from 2023-2100. These projections can serve as a basis for estimating San Diego County's net foreign migration as a share of the national total.
+
+To estimate the share that corresponds to San Diego County, we estimate the relationship of San Diego County's net foreign migration to the recently released United States Census Bureau [Vintage 2026 Estimates](https://www.census.gov/programs-surveys/popest.html), which include national-level estimates of net international migration for 2020-2026 using least squares regression.
+
+$$
+\text{San Diego Net Foreign} = B_{0} + B_{1} \times \text{National Net International Migration} \tag{2}
+$$
+
+Which provides the estimated relationship between San Diego County's net foreign migration and national net international migration, allowing us to project future net foreign migration for the county based on national-level forecasts.
+
+Results for each of the national net international migration scenarios (main series, low immigration, high immigration) published by the United States Census Bureau are shown below.
+
+```{python}
+#| echo: false
+#| fig-cap: "Figure 2: San Diego County Net Foreign Migration Census Share Forecast"
+(
+    px.line(
+            scenarios["census_share"].melt(
+            id_vars="year",
+            value_vars=["net_foreign_main", "net_foreign_low", "net_foreign_high"],
+            var_name="metric",
+            value_name="value"
+        ),
+        x="year",
+        y="value",
+        range_y=[-45000, 45000],
+        range_x=[2025, 2051],
+        color="metric",
+        labels={
+            "year": "",
+            "metric": "",
+            "value": "",
+        },
+    )
+    .update_layout(
+        title=dict(y=0.99, yanchor="top", yref="container"),
+        legend=dict(
+            orientation="h",
+            yref="container",
+            yanchor="bottom",
+            xanchor="center",
+            x=0.5,
+        ),
+        plot_bgcolor='white',
+        paper_bgcolor='white'
+    )
+    .add_hline(y=0, line_dash="dash", line_color="black")
+    .update_xaxes(dtick=5)
+)
+```
+
+The high immigration scenario most closely corresponds to the historical average of San Diego County's net foreign migration while the low immigration scenario and main series reflect more conservative projections consistent with lower expected levels of international migration. The high immigration scenario is used in both the **Extended Momentum** and **Gradual Acceleration** scenarios to estimate future net foreign migration.
+
+## Net Domestic Migration
+
+### Historical Average
+
+Domestic migration is the most volatile component of population change, often influenced by economic conditions, housing availability, and other local factors. A historical average provides a useful benchmark for understanding typical levels of domestic migration over time.
+
+```{python}
+#| echo: false
+# Get the historical average for net domestic migration
+# For 2020-2025, 2015-2025, 2010-2025, 2005-2025, 2000-2025, 1995-2025, and 1991-2025
+net_domestic_avg = {}
+for start_year in [1991, 1995, 2000, 2005, 2010, 2015, 2020]:
+    net_domestic_avg[f"{start_year}-2025"] = round(historical_data.loc[
+        (historical_data["year"] >= start_year) & (historical_data["year"] <= 2025),
+        "net_domestic"
+    ].mean(), 0).astype(int)
+
+# Make a DataFrame for easier display
+net_domestic_avg_df = pd.DataFrame(list(net_domestic_avg.items()), columns=["Time Period", "Avg. Net Domestic"])
+net_domestic_avg_df
+```
+
+For the purposes of this analysis, the entirety of the 1991-2025 period is considered in the **Historical Average scenario** to provide a comprehensive view of historical net domestic migration trends.
+
+### Tied to Gross Vacancy Rates
+
+While research suggests that the drivers of and mechanisms for migration are complex and multifaceted, making it challenging to predict with precision and assume causal relationships, it has become more common in the State of California to adopt models that link domestic migration to housing and economic factors. Changes in modeling may reflect shifting demographic conditions in California. Predicting a constant (or even increasing) out-flow of migrants is often politically unpalatable. In addition, population loss is often blamed on high cost of housing, and there is widespread anticipation that increased housing supply might stem out-migration. This seems to be associated with an interest among elected officials, planners, and experts in modeling the effect of housing policy in the forecast of domestic migration. We present a framework that ties changes in gross vacancy rates to net domestic migration patterns.
+
+#### Linking Net Domestic Migration to Gross Vacancy Rates
+
+We estimate the relationship of San Diego County's net domestic migration to gross vacancy rates for the period 2010-2025 using least squares regression assuming a log-linear relationship, mitigating the strength of the relationship as gross vacancy rates increase beyond the observed range used to estimate the relationship.
+
+$$
+\text{Net Domestic}_{t} = B_{0} + B_{1} \times \ln(\text{Gross Vacancy Rate}_{t-1}) \tag{3}
+$$
+
+This provides the estimated relationship between San Diego County's net domestic migration and gross vacancy rates, allowing us to project future net domestic migration for the county based on projected gross vacancy rates.
+
+#### Net Domestic Migration under Gross Vacancy Rate Scenarios
+
+The Regional Cohort Component Model [Housing Module](https://github.com/SANDAG/Cohort-Component-Model/wiki/Housing) generates households and housing units by strucuture type. These assumptions can be modified by a user defined CSV file described [here](https://github.com/SANDAG/Cohort-Component-Model/blob/main/README.md#housing-controls-file-format). Currently, SANDAG is exploring potential scenarios for Housing Module controls described in detail in this repository within the [Housing Module Controls](https://github.com/SANDAG/Cohort-Component-Model/blob/main/report/series16/housing/housing.html) report file. 
+
+The "Moderated Trend", "Extended Momentum", and "Series 15" gross vacancy rate scenarios are shown below, illustrating how changes in gross vacancy rates impact San Diego County's net domestic migration under different assumptions.
+
+```{python}
+#| echo: false
+#| fig-cap: "Figure 3: San Diego County Net Domestic Migration under Gross Vacancy Rate Scenarios (Log-Linear)"
+(
+    px.line(
+        scenarios["vacancy_rate"].melt(
+            id_vars="year",
+            value_vars=["moderated_trend", "extended_momentum", "series15"],
+            var_name="metric",
+            value_name="value"
+        ),
+        x="year",
+        y="value",
+        range_y=[-45000, 45000],
+        range_x=[2025, 2051],
+        color="metric",
+        labels={
+            "year": "",
+            "metric": "",
+            "value": "",
+        },
+    )
+    .update_layout(
+        title=dict(y=0.99, yanchor="top", yref="container"),
+        legend=dict(
+            orientation="h",
+            yref="container",
+            yanchor="bottom",
+            xanchor="center",
+            x=0.5,
+        ),
+        plot_bgcolor='white',
+        paper_bgcolor='white'
+    )
+    .add_hline(y=0, line_dash="dash", line_color="black")
+    .update_xaxes(dtick=5)
+)
+```
+
+The Extended Momentum log-linear forecast is used in the **Extended Momentum scenario** while the Series 15 log-linear forecast is used in the **Gradual Acceleration scenario**.
+
+
+# Forecasts of Net Migration
+
+## Baseline scenario
+
+The baseline scenario holds launch year migration rates constant into the future. While the rates themselves remain constant, they are applied to a changing population structure, resulting in varying absolute numbers of net migrants over time. Migration rates are calculated from the United States Census Bureau 5-year American Community Survey (ACS) by age/sex/ethnicity. For more information see the [Migration Rates](https://github.com/SANDAG/Cohort-Component-Model/wiki/Migration-Rates) Wikipedia page. This scenario is unable to disaggregate net migration into its foreign and domestic components.
+
+```{python}
+#| echo: false
+#| fig-cap: "Figure 4: San Diego County Net Migration Baseline Forecast"
+(
+    px.line(
+        scenarios["baseline"],
+        x="year",
+        y="net_migration",
+        range_y=[-45000, 45000],
+        range_x=[2025, 2051],
+        labels={
+            "year": "",
+            "net_migration": "",
+        },
+    )
+    .update_layout(
+        title=dict(y=0.99, yanchor="top", yref="container"),
+        plot_bgcolor='white',
+        paper_bgcolor='white'
+    )
+    .add_hline(y=0, line_dash="dash", line_color="black")
+    .update_xaxes(dtick=5)
+)
+```
+
+In this scenario, total net migration rises slowly over time reaching a peak of approximately 3,600 individuals per year before settling into a stable pattern for the remainder of the forecast period.
+
+## Series 15 scenario
+
+The Series 15 scenario uses the migration assumptions outlined in SANDAG's Series 15 planning framework, which incorporates both historical trends and anticipated future changes in migration patterns to forecast net migration for San Diego County. A peer review panel was presented multiple migration scenarios during Series 15 and recommended an approach based on a return to historical averages from 1991-2020 with adjustments made for anticipated future changes in employment, vacancy rates, and the State of California's population. This scenario is unable to disaggregate net migration into its foreign and domestic components.
+
+```{python}
+#| echo: false
+#| fig-cap: "Figure 5: San Diego County Net Migration Series 15 Forecast"
+(
+    px.line(
+        scenarios["series15"],
+        x="year",
+        y="net_migration",
+        range_y=[-45000, 45000],
+        range_x=[2025, 2051],
+        labels={
+            "year": "",
+            "net_migration": "",
+        },
+    )
+    .update_layout(
+        title=dict(y=0.99, yanchor="top", yref="container"),
+        plot_bgcolor='white',
+        paper_bgcolor='white'
+    )
+    .add_hline(y=0, line_dash="dash", line_color="black")
+    .update_xaxes(dtick=5)
+)
+```
+
+In this scenario, total net migration rises quickly to a peak of 7,400 then gradually declines to approximately zero over the forecast period. For more information, refer to [Appendix F of SANDAG's 2025 Regional Plan](https://www.sandag.org/-/media/SANDAG/Documents/PDF/planning/2025-regional-plan/chapters-and-appendices/2025-regional-plan-appendix-f.pdf).
+
+## California Department of Finance scenario
+
+The DOF releases [Projections](https://dof.ca.gov/forecasting/demographics/projections/) series on a quasi-annual basis projecting population with components of change including net migration for the State of California and its counties in the P-CC product. The most recent release at this time is the Vintage 2026 (2026.03.13). This scenario is unable to disaggregate net migration into its foreign and domestic components.
+
+```{python}
+#| echo: false
+#| fig-cap: "Figure 6: San Diego County Net Migration DOF Forecast"
+(
+    px.line(
+        scenarios["dof"],
+        x="year",
+        y="net_migration",
+        range_y=[-45000, 45000],
+        range_x=[2025, 2051],
+        labels={
+            "year": "",
+            "net_migration": "",
+        },
+    )
+    .update_layout(
+        title=dict(y=0.99, yanchor="top", yref="container"),
+        plot_bgcolor='white',
+        paper_bgcolor='white'
+    )
+    .add_hline(y=0, line_dash="dash", line_color="black")
+    .update_xaxes(dtick=5)
+)
+```
+
+The DOF forecast sharply rises to a peak of approximately 9,000 net migrants and then remains stable with a gradual decline over the remainder of the forecast period to about 8,500 net migrants. Their [Methodology Report](https://dof.ca.gov/media/docs/forecasting/Demographics/projections/Methodology_Report.pdf) describes assumptions and methods used to generate these projections.
+
+
+## Historical Average scenario
+
+The DOF [Estimates](https://dof.ca.gov/forecasting/demographics/estimates/) E-6 product offers estimates of historical net foreign, net domestic, and total net migration for each county, including San Diego County, allowing for an analysis of past migration trends and patterns for 1991-2025 using a simple average.
+
+```{python}
+#| echo: false
+#| fig-cap: "Figure 7: San Diego County Migration Historical Average Forecast"
+(
+    px.line(
+        scenarios["historical"].melt(
+            id_vars="year",
+            value_vars=["net_migration", "net_foreign", "net_domestic"],
+            var_name="metric",
+            value_name="value"
+        ),
+        x="year",
+        y="value",
+        range_y=[-45000, 45000],
+        range_x=[2025, 2051],
+        color="metric",
+        labels={
+            "year": "",
+            "metric": "",
+            "value": "",
+        },
+    )
+    .update_layout(
+        title=dict(y=0.99, yanchor="top", yref="container"),
+        legend=dict(
+            orientation="h",
+            yref="container",
+            yanchor="bottom",
+            xanchor="center",
+            x=0.5,
+        ),
+        plot_bgcolor='white',
+        paper_bgcolor='white'
+    )
+    .add_hline(y=0, line_dash="dash", line_color="black")
+    .update_xaxes(dtick=5)
+)
+```
+
+This simple projection based on historical averages maintains net migration at approximately 500 net migrants per year throughout the forecast period.
+
+## Extended Momentum scenario
+
+The Extended Momentum scenario assumes high international inflows from the United States Census Bureau national population projections high immigration series and elevated domestic in-migration driven by housing market dynamics, as captured by the "Extended Momentum" gross vacancy rate scenario. This scenario provides an aggressive projection of net migration for San Diego County.
+
+```{python}
+#| echo: false
+#| fig-cap: "Figure 8: San Diego County Migration Extended Momentum Forecast"
+(
+    px.line(
+        scenarios["extended_momentum"].melt(
+            id_vars="year",
+            value_vars=["net_migration", "net_foreign", "net_domestic"],
+            var_name="metric",
+            value_name="value"
+        ),
+        x="year",
+        y="value",
+        range_y=[-45000, 45000],
+        range_x=[2025, 2051],
+        color="metric",
+        labels={
+            "year": "",
+            "metric": "",
+            "value": "",
+        },
+    )
+    .update_layout(
+        title=dict(y=0.99, yanchor="top", yref="container"),
+        legend=dict(
+            orientation="h",
+            yref="container",
+            yanchor="bottom",
+            xanchor="center",
+            x=0.5,
+        ),
+        plot_bgcolor='white',
+        paper_bgcolor='white'
+    )
+    .add_hline(y=0, line_dash="dash", line_color="black")
+    .update_xaxes(dtick=5)
+)
+```
+
+This projection shows a rapid rise in net migration for San Diego County, driven by both high international inflows and elevated domestic in-migration as vacancy rates rise, reflecting an aggressive growth scenario.
+
+
+## Gradual Acceleration scenario
+
+The Gradual Acceleration scenario assumes high international inflows from the United States Census Bureau national population projections high immigration series and rising domestic in-migration driven by increasing gross vacancy rate projections in the "Series 15" gross vacancy rate scenario. This scenario provides a more tempered projection of net migration for San Diego County compared to the aggressive Extended Momentum scenario while still reflecting a steady increase in population due to rising domestic migration and an easing housing market.
+
+```{python}
+#| echo: false
+#| fig-cap: "Figure 8: San Diego County Migration Gradual Acceleration Forecast"
+(
+    px.line(
+        scenarios["gradual_acceleration"].melt(
+            id_vars="year",
+            value_vars=["net_migration", "net_foreign", "net_domestic"],
+            var_name="metric",
+            value_name="value"
+        ),
+        x="year",
+        y="value",
+        range_y=[-45000, 45000],
+        range_x=[2025, 2051],
+        color="metric",
+        labels={
+            "year": "",
+            "metric": "",
+            "value": "",
+        },
+    )
+    .update_layout(
+        title=dict(y=0.99, yanchor="top", yref="container"),
+        legend=dict(
+            orientation="h",
+            yref="container",
+            yanchor="bottom",
+            xanchor="center",
+            x=0.5,
+        ),
+        plot_bgcolor='white',
+        paper_bgcolor='white'
+    )
+    .add_hline(y=0, line_dash="dash", line_color="black")
+    .update_xaxes(dtick=5)
+)
+```
+
+# Outputs
+
+Five sets of migration forecast scenarios have been generated: Series 15, DOF, Historical Average, Extended Momentum, and Gradual Acceleration. These scenarios are written out to CSV files in the output folder for use as Migration control files in future Cohort Component model runs. Baseline is not included as that is the default behavior of the model. See the README section on the [Configuration File Settings](https://github.com/SANDAG/Cohort-Component-Model#configuration-file-settings) for further instruction on how to utilize these files.
+
+```{python}
+# Write out the scenarios to CSV files to use as Migration Module control files
+for scenario, df in scenarios.items():
+    if scenario in ["series15", "dof", "historical", "extended_momentum", "gradual_acceleration"]:
+        forecast_migration.output_control_file(ccm_run_id=ccm_run_id, forecast=df, fn=f"migration_controls_{scenario}")
+    else:
+        continue
+```
