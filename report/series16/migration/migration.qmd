@@ -76,7 +76,7 @@ SANDAG is exploring six potential scenarios for net migration described below. T
 
 5. Extended Momentum scenario: This scenario uses the high immigration scenario from the United States Census Bureau national population projections as a basis for estimates future foreign net migration along with the "Extended Momentum" gross vacancy rate scenario to estimate future domestic net migration. This scenario provides an aggressive projection of net migration for San Diego County, reflecting both high international inflows and elevated domestic in-migration driven by housing market dynamics.
 
-6. Gradual Acceleration scenario: This scenario assumes an increase in net migration over time, using the main series from the United States Census Bureau national population projections as a basis for estimating future foreign net migration paired with the "Series 15" gross vacancy rate scenario to estimate future domestic net migration. This scenario provides a moderate projection of net migration for San Diego County, reflecting a gradual increase in net domestic migration over the forecast horizon as housing market conditions evolve.
+6. Gradual Acceleration scenario: This scenario assumes an increase in net migration over time, using the high immigration series from the United States Census Bureau national population projections as a basis for estimating future foreign net migration paired with the "Series 15" gross vacancy rate scenario to estimate future domestic net migration. This scenario provides a moderate projection of net migration for San Diego County, reflecting a gradual increase in net domestic migration over the forecast horizon as housing market conditions evolve.
 
 # Historical Trends
 
@@ -204,7 +204,7 @@ Results for each of the national net international migration scenarios (main ser
 )
 ```
 
-The high immigration scenario most closely corresponds to the historical average of San Diego County's net foreign migration while the low immigration scenario and main series reflect more conservative projections consistent with lower expected levels of international migration.
+The high immigration scenario most closely corresponds to the historical average of San Diego County's net foreign migration while the low immigration scenario and main series reflect more conservative projections consistent with lower expected levels of international migration. The high immigration scenario is used in both the **Extended Momentum** and **Gradual Acceleration** scenarios to estimate future net foreign migration.
 
 ## Net Domestic Migration
 
