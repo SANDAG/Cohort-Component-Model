@@ -46,7 +46,7 @@ scenarios["extended_momentum"] = (
 scenarios["gradual_acceleration"] = (
     scenarios["census_share"].merge(scenarios["vacancy_rate"], on="year", how="inner", validate="1:1")
     .rename(
-        columns={"net_foreign_main": "net_foreign", "series15": "net_domestic"}
+        columns={"net_foreign_high": "net_foreign", "series15": "net_domestic"}
     )
     .assign(net_migration=lambda df: df["net_foreign"] + df["net_domestic"])[
         ["year", "net_migration", "net_foreign", "net_domestic"]
@@ -481,7 +481,7 @@ This projection shows a rapid rise in net migration for San Diego County, driven
 
 ## Gradual Acceleration scenario
 
-The Gradual Acceleration scenario assumes moderate international inflows from the United States Census Bureau national population projections main series and rising domestic in-migration driven by increasing gross vacancy rate projections in the "Series 15" gross vacancy rate scenario. This scenario provides a more tempered projection of net migration for San Diego County compared to the aggressive Extended Momentum scenario while still reflecting a steady increase in population due to rising domestic migration and an easing housing market.
+The Gradual Acceleration scenario assumes high international inflows from the United States Census Bureau national population projections high immigration series and rising domestic in-migration driven by increasing gross vacancy rate projections in the "Series 15" gross vacancy rate scenario. This scenario provides a more tempered projection of net migration for San Diego County compared to the aggressive Extended Momentum scenario while still reflecting a steady increase in population due to rising domestic migration and an easing housing market.
 
 ```{python}
 #| echo: false

@@ -9,5 +9,5 @@ SELECT
 FROM [socioec_data].[ca_dof].[projections_pcc]
 WHERE [projections_id] = 16  -- Vintage 2026 (2026.03.13)
     AND [fips] = '06073'
-    AND [start_year] > @launch_year AND [start_year] < @horizon_year
+    AND [start_year] BETWEEN @launch_year + 1 AND @horizon_year
 ORDER BY [year]

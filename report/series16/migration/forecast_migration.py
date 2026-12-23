@@ -16,7 +16,11 @@ def get_baseline_forecast(run_id: int) -> pd.DataFrame:
             baseline_forecast = pd.read_sql_query(
                 sql=sql.text(file.read()),
                 con=connection,
-                params={"run_id": run_id, "year": utils.LAUNCH_YEAR},
+                params={
+                    "run_id": run_id,
+                    "launch_year": utils.LAUNCH_YEAR,
+                    "horizon_year": utils.HORIZON_YEAR,
+                },
             )
 
     # Raise error if there is no data found
@@ -24,6 +28,22 @@ def get_baseline_forecast(run_id: int) -> pd.DataFrame:
         raise ValueError(
             f"No baseline forecast data found for run_id={run_id}, "
             f"year={utils.LAUNCH_YEAR}."
+        )
+
+    # Duplicate final year as horizon year for consistency with expected input
+    # As there is no data for the horizon year
+    # Because components are not calculated for the subsequent increment
+    # Get the final year of the baseline forecast
+    final_year = baseline_forecast["year"].max()
+    horizon_year = utils.HORIZON_YEAR
+    if final_year < horizon_year:
+        baseline_forecast = pd.concat(
+            [
+                baseline_forecast,
+                baseline_forecast[baseline_forecast["year"] == final_year].assign(
+                    year=horizon_year
+                ),
+            ]
         )
 
     return baseline_forecast
@@ -174,7 +194,8 @@ def get_census_share_forecast() -> pd.DataFrame:
 
     # Filter the forecast DataFrame to the years between the launch year and horizon year
     forecast = forecast.loc[
-        (forecast["year"] > utils.LAUNCH_YEAR) & (forecast["year"] < utils.HORIZON_YEAR)
+        (forecast["year"] > utils.LAUNCH_YEAR)
+        & (forecast["year"] <= utils.HORIZON_YEAR)
     ]
 
     return forecast
@@ -214,7 +235,7 @@ def get_historical_forecast() -> pd.DataFrame:
 
     forecast = pd.DataFrame(
         {
-            "year": range(utils.LAUNCH_YEAR + 1, utils.HORIZON_YEAR),
+            "year": range(utils.LAUNCH_YEAR + 1, utils.HORIZON_YEAR + 1),
             "net_foreign": avg_net_foreign,
             "net_domestic": avg_net_domestic,
             "net_migration": avg_net_migration,
@@ -235,7 +256,7 @@ def get_series15_forecast() -> pd.DataFrame:
         .rename(columns={"net": "net_migration"})
         .loc[
             lambda df: (df["year"] > utils.LAUNCH_YEAR)
-            & (df["year"] < utils.HORIZON_YEAR)
+            & (df["year"] <= utils.HORIZON_YEAR)
         ]
     )
 
@@ -254,12 +275,16 @@ def get_vacancy_rate_forecasts(ccm_run_id: int) -> pd.DataFrame:
     borrowed from "report/series16/housing" and its associated HTML report.
     """
     # Merge historical gross vacancy rates and domestic migration data
+    # Note that gross vacancy rates are predicting domestic migration
+    # So the gross vacancy rates are lagged by one year relative to domestic migration
+    vr = forecast_housing.get_historical_data()[["year", "vr"]]
+    vr["year"] = vr["year"] + 1  # Lag gross vacancy rates one year
     training_set = pd.merge(
-        forecast_housing.get_historical_data()[["year", "vr"]],
+        vr,
         get_historical_data()[["year", "net_domestic"]],
         on="year",
         how="inner",
-    )
+    ).sort_values(by="year")
 
     # Fit a log-linear model
     from sklearn.linear_model import LinearRegression
@@ -269,6 +294,7 @@ def get_vacancy_rate_forecasts(ccm_run_id: int) -> pd.DataFrame:
 
     # Get projected gross vacancy rate scenarios
     hh_horizon = forecast_housing.get_hh_horizon(run_id=ccm_run_id)
+
     scenarios = {
         "moderated_trend": forecast_housing.forecast(
             phi=0.8,
@@ -290,10 +316,25 @@ def get_vacancy_rate_forecasts(ccm_run_id: int) -> pd.DataFrame:
         ),
     }
 
+    # Get the constant baseline gross vacancy rate forecast
+    # To get launch year gross vacancy rate
+    vr_launch = (
+        forecast_housing.get_baseline_forecast(
+            run_id=ccm_run_id, mh_scenario="baseline"
+        )
+        .iloc[0:1]
+        .assign(year=utils.LAUNCH_YEAR)
+    )
+
+    # Append the launch year gross vacancy rate to each scenario forecast
+    for scenario, df in scenarios.items():
+        scenarios[scenario] = pd.concat([vr_launch, df], ignore_index=True)
+
     # Forecast domestic migration for each scenario
+    # Lagging the gross vacancy rate one year relative to net domestic migration
     forecasts = []
     for scenario, df in scenarios.items():
-        vr = df[["year", "vr"]].set_index("year")
+        vr = df[["year", "vr"]].assign(year=lambda x: x["year"] + 1).set_index("year")
         forecasts.append(
             pd.DataFrame({"year": vr.index, scenario: model.predict(np.log(vr))})
         )
@@ -303,9 +344,8 @@ def get_vacancy_rate_forecasts(ccm_run_id: int) -> pd.DataFrame:
     for df in forecasts[1:]:
         combined_forecast = combined_forecast.merge(df, on="year", how="inner")
 
-    # Remove the horizon year from the combined forecast as it is not used in the model
     combined_forecast = combined_forecast[
-        combined_forecast["year"] < utils.HORIZON_YEAR
+        combined_forecast["year"] <= utils.HORIZON_YEAR
     ]
 
     return combined_forecast
@@ -326,20 +366,10 @@ def output_control_file(ccm_run_id: int, forecast: pd.DataFrame, fn: str) -> Non
         fn (str): Name of the CSV file written to the output folder
     """
     # Get the baseline migration ins/outs from the production model run
-    with utils.CCM_ENGINE.connect() as connection:
-        with open("report/series16/migration/get_ins_outs.sql") as file:
-            ins_outs = pd.read_sql_query(
-                sql=sql.text(file.read()),
-                con=connection,
-                params={
-                    "run_id": ccm_run_id,
-                    "launch_year": utils.LAUNCH_YEAR,
-                    "horizon_year": utils.HORIZON_YEAR,
-                },
-            )
+    ins_outs = get_baseline_forecast(run_id=ccm_run_id)
 
     # Check that both the forecast and baseline ins/outs contain identical sets of years
-    expected_years = set(range(utils.LAUNCH_YEAR + 1, utils.HORIZON_YEAR))
+    expected_years = set(range(utils.LAUNCH_YEAR + 1, utils.HORIZON_YEAR + 1))
     forecast_years = set(forecast["year"])
     ins_outs_years = set(ins_outs["year"])
     if forecast_years != expected_years or ins_outs_years != expected_years:
